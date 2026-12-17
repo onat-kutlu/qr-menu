@@ -25,6 +25,42 @@ else
 fi
 BASE_URL="${BASE_URL%/}"
 
+wait_for_nginx_health() {
+  local container_id
+  local status
+  local attempt
+
+  container_id="$(docker compose ps -q nginx)"
+  [[ -n "$container_id" ]] || {
+    echo "Nginx container is not present; smoke test cannot continue." >&2
+    exit 1
+  }
+
+  for attempt in $(seq 1 60); do
+    status="$(
+      docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' \
+        "$container_id"
+    )"
+    case "$status" in
+      healthy)
+        return 0
+        ;;
+      unhealthy|exited|dead)
+        echo "Nginx did not become healthy (status: $status)." >&2
+        docker compose logs --tail=120 --no-color nginx >&2
+        exit 1
+        ;;
+    esac
+    sleep 2
+  done
+
+  echo "Timed out waiting for Nginx to become healthy." >&2
+  docker compose logs --tail=120 --no-color nginx >&2
+  exit 1
+}
+
+wait_for_nginx_health
+
 curl_options=(--fail --silent --show-error --connect-timeout 5 --max-time 15 --retry 12 --retry-delay 5 --retry-all-errors)
 
 curl "${curl_options[@]}" "$BASE_URL/health" | grep -q '^healthy$' ||
