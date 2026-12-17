@@ -12,19 +12,24 @@ import com.qrmenu.auth.dto.UserResponse;
 import com.qrmenu.auth.entity.Company;
 import com.qrmenu.auth.entity.CompanyUser;
 import com.qrmenu.auth.entity.MenuVersion;
+import com.qrmenu.auth.entity.MenuUploadLimit;
 import com.qrmenu.auth.entity.Restaurant;
 import com.qrmenu.auth.entity.SlugChangeRequest;
 import com.qrmenu.auth.entity.User;
 import com.qrmenu.auth.repository.CompanyRepository;
 import com.qrmenu.auth.repository.CompanyUserRepository;
+import com.qrmenu.auth.repository.RestaurantUserRepository;
 import com.qrmenu.auth.repository.UserRepository;
 import com.qrmenu.auth.repository.RestaurantApprovalRequestRepository;
 import com.qrmenu.common.exception.BadRequestException;
 import com.qrmenu.common.exception.ResourceNotFoundException;
+import com.qrmenu.common.enums.UserRole;
 import com.qrmenu.company.dto.CompanyResponse;
 import com.qrmenu.menu.dto.MenuVersionResponse;
 import com.qrmenu.menu.repository.MenuVersionRepository;
+import com.qrmenu.menu.repository.MenuUploadLimitRepository;
 import com.qrmenu.restaurant.dto.RestaurantResponse;
+import com.qrmenu.restaurant.dto.RestaurantApprovalResponse;
 import com.qrmenu.restaurant.repository.RestaurantRepository;
 import com.qrmenu.restaurant.repository.SlugChangeRequestRepository;
 import com.qrmenu.admin.dto.SlugChangeRequestResponse;
@@ -43,6 +48,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 
 @Service
 @RequiredArgsConstructor
@@ -52,6 +58,7 @@ public class AdminManagementService {
     private final CompanyRepository companyRepository;
     private final UserRepository userRepository;
     private final CompanyUserRepository companyUserRepository;
+    private final RestaurantUserRepository restaurantUserRepository;
     private final RestaurantRepository restaurantRepository;
     private final MenuVersionRepository menuVersionRepository;
     private final AuditLogRepository auditLogRepository;
@@ -59,6 +66,7 @@ public class AdminManagementService {
     private final PasswordEncoder passwordEncoder;
     private final RestaurantApprovalRequestRepository restaurantApprovalRequestRepository;
     private final SlugChangeRequestRepository slugChangeRequestRepository;
+    private final MenuUploadLimitRepository menuUploadLimitRepository;
 
     @Transactional(readOnly = true)
     public PageResponse<CompanyResponse> listCompanies(String status, String search, int page, int size, String sort) {
@@ -94,20 +102,28 @@ public class AdminManagementService {
         company.setStatus(status);
         company.setUpdatedAt(LocalDateTime.now());
         Company saved = companyRepository.save(company);
-        auditService.log(currentUserId, actorEmail(currentUserId), "UPDATE_COMPANY_STATUS",
-                "Updated company status from " + previousStatus + " to " + status,
-                "Company", companyId, null, null);
+        auditService.logTransition(currentUserId, actorEmail(currentUserId), "UPDATE_COMPANY_STATUS",
+                "Updated company status", "Company", companyId,
+                Map.of("status", previousStatus), Map.of("status", status), Map.of(), null, null);
         return mapCompany(saved);
     }
 
     public CompanyResponse deactivateCompany(Long companyId, Long currentUserId) {
         Company company = companyRepository.findById(companyId)
                 .orElseThrow(() -> new ResourceNotFoundException("Company not found"));
+        String previousStatus = company.getStatus().name();
+        companyUserRepository.findActiveByCompanyId(companyId).forEach(membership -> {
+            membership.deactivate();
+            companyUserRepository.save(membership);
+        });
+        restaurantUserRepository.deactivateActiveByCompanyId(companyId);
         company.softDelete();
         company.setUpdatedAt(LocalDateTime.now());
         Company saved = companyRepository.save(company);
-        auditService.log(currentUserId, actorEmail(currentUserId), "DEACTIVATE_COMPANY",
-                "Deactivated company " + company.getName(), "Company", companyId, null, null);
+        auditService.logTransition(currentUserId, actorEmail(currentUserId), "DEACTIVATE_COMPANY",
+                "Deactivated company " + company.getName(), "Company", companyId,
+                Map.of("status", previousStatus), Map.of("status", saved.getStatus(), "deleted", true),
+                Map.of(), null, null);
         return mapCompany(saved);
     }
 
@@ -123,7 +139,8 @@ public class AdminManagementService {
                 .orElseThrow(() -> new ResourceNotFoundException("User not found")));
     }
 
-        public UserResponse createUser(CreateAdminUserRequest request, Long currentUserId) {
+    public UserResponse createUser(CreateAdminUserRequest request, Long currentUserId) {
+        validateCompanyMembershipRole(request.getRole());
         if (userRepository.emailExists(request.getEmail())) {
             throw new BadRequestException("Email already exists");
         }
@@ -135,35 +152,46 @@ public class AdminManagementService {
         User saved = userRepository.save(user);
         companyUserRepository.save(CompanyUser.builder().company(company).user(saved).role(request.getRole())
             .isActive(true).createdAt(LocalDateTime.now()).updatedAt(LocalDateTime.now()).build());
-        auditService.log(currentUserId, actorEmail(currentUserId), "CREATE_ADMIN_USER",
-            "Created user " + saved.getEmail(), "User", saved.getId(), null, null);
+        auditService.logTransition(currentUserId, actorEmail(currentUserId), "CREATE_ADMIN_USER",
+            "Created user " + saved.getEmail(), "User", saved.getId(), null,
+                Map.of("active", true, "email", saved.getEmail(), "role", request.getRole(),
+                        "companyId", company.getId()), Map.of(), null, null);
         return mapUser(saved);
-        }
+    }
 
-        public UserResponse updateUserRole(Long userId, UpdateUserRoleRequest request, Long currentUserId) {
-        CompanyUser membership = companyUserRepository.findActiveByCompanyIdAndUserId(request.getCompanyId(), userId)
+    public UserResponse updateUserRole(Long userId, UpdateUserRoleRequest request, Long currentUserId) {
+        validateCompanyMembershipRole(request.getRole());
+        CompanyUser membership = companyUserRepository.findByCompanyIdAndUserId(request.getCompanyId(), userId)
             .orElseThrow(() -> new ResourceNotFoundException("User is not associated with this company"));
+        UserRole previousRole = membership.getRole();
         membership.setRole(request.getRole());
         membership.setUpdatedAt(LocalDateTime.now());
         companyUserRepository.save(membership);
-        auditService.log(currentUserId, actorEmail(currentUserId), "UPDATE_USER_ROLE",
-            "Updated role for user " + userId, "User", userId, null, null);
-        return getUser(userId);
+        if (request.getRole() == com.qrmenu.common.enums.UserRole.COMPANY_ADMIN) {
+            restaurantUserRepository.deactivateActiveByCompanyIdAndUserId(request.getCompanyId(), userId);
         }
+        auditService.logTransition(currentUserId, actorEmail(currentUserId), "UPDATE_USER_ROLE",
+            "Updated role for user " + userId, "User", userId,
+                Map.of("role", previousRole), Map.of("role", request.getRole()),
+                Map.of("companyId", request.getCompanyId()), null, null);
+        return getUser(userId);
+    }
 
     public UserResponse deactivateUser(Long userId, Long currentUserId) {
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found"));
         user.setIsActive(false);
         user.setUpdatedAt(LocalDateTime.now());
-        companyUserRepository.findActiveByUserId(userId).forEach(membership -> {
+        companyUserRepository.findAllByUserId(userId).forEach(membership -> {
             membership.setIsActive(false);
             membership.setUpdatedAt(LocalDateTime.now());
             companyUserRepository.save(membership);
         });
+        restaurantUserRepository.deactivateActiveByUserId(userId);
         User saved = userRepository.save(user);
-        auditService.log(currentUserId, actorEmail(currentUserId), "DEACTIVATE_USER",
-                "Deactivated user " + user.getEmail(), "User", userId, null, null);
+        auditService.logTransition(currentUserId, actorEmail(currentUserId), "DEACTIVATE_USER",
+                "Deactivated user " + user.getEmail(), "User", userId,
+                Map.of("active", true), Map.of("active", false), Map.of(), null, null);
         return mapUser(saved);
     }
 
@@ -183,18 +211,45 @@ public class AdminManagementService {
     }
 
     public RestaurantResponse updateRestaurant(Long restaurantId, UpdateRestaurantRequest request, Long currentUserId) {
-        Restaurant restaurant = restaurantRepository.findById(restaurantId)
+        Restaurant restaurant = restaurantRepository.findByIdForUpdate(restaurantId)
                 .orElseThrow(() -> new ResourceNotFoundException("Restaurant not found"));
+        MenuUploadLimit authoritativeLimit = request.getMonthlyUploadQuota() == null
+                ? menuUploadLimitRepository.findByRestaurantId(restaurantId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Upload limit record not found"))
+                : menuUploadLimitRepository.findByRestaurantIdForUpdate(restaurantId)
+                    .orElseThrow(() -> new ResourceNotFoundException("Upload limit record not found"));
+        String previousStatus = restaurant.getStatus().name();
+        Integer previousQuota = authoritativeLimit.getMonthlyQuota();
         if (request.getStatus() != null && !request.getStatus().isBlank()) {
-            restaurant.setStatus(parseEnum(request.getStatus(), Restaurant.RestaurantStatus.class, "restaurant status"));
+            Restaurant.RestaurantStatus requestedStatus = parseEnum(
+                    request.getStatus(), Restaurant.RestaurantStatus.class, "restaurant status");
+            boolean lifecycleTransition = restaurant.getStatus() == Restaurant.RestaurantStatus.PENDING_APPROVAL
+                    || requestedStatus == Restaurant.RestaurantStatus.PENDING_APPROVAL;
+            if (lifecycleTransition && requestedStatus != restaurant.getStatus()) {
+                throw new BadRequestException("Pending restaurant status changes require an approval request");
+            }
+            restaurant.setStatus(requestedStatus);
         }
         if (request.getMonthlyUploadQuota() != null) {
-            restaurant.setMonthlyUploadQuota(request.getMonthlyUploadQuota());
+            if (request.getMonthlyUploadQuota() <= 0) {
+                throw new BadRequestException("Monthly upload quota must be positive");
+            }
+            if (authoritativeLimit.getUploadsUsedThisMonth() > request.getMonthlyUploadQuota()) {
+                throw new BadRequestException("Monthly upload quota cannot be lower than current usage");
+            }
+            authoritativeLimit.setMonthlyQuota(request.getMonthlyUploadQuota());
+            authoritativeLimit.setUpdatedAt(LocalDateTime.now());
+            menuUploadLimitRepository.save(authoritativeLimit);
         }
         restaurant.setUpdatedAt(LocalDateTime.now());
         Restaurant saved = restaurantRepository.save(restaurant);
-        auditService.log(currentUserId, actorEmail(currentUserId), "UPDATE_RESTAURANT",
-                "Updated restaurant " + restaurant.getName(), "Restaurant", restaurantId, null, null);
+        auditService.logTransition(currentUserId, actorEmail(currentUserId), "UPDATE_RESTAURANT",
+                "Updated restaurant " + restaurant.getName(), "Restaurant", restaurantId,
+                Map.of("status", previousStatus, "monthlyUploadQuota", previousQuota),
+                Map.of("status", saved.getStatus(), "monthlyUploadQuota",
+                        request.getMonthlyUploadQuota() == null
+                                ? previousQuota : request.getMonthlyUploadQuota()),
+                Map.of(), null, null);
         return mapRestaurant(saved);
     }
 
@@ -213,9 +268,13 @@ public class AdminManagementService {
     }
 
     @Transactional(readOnly = true)
-    public PageResponse<RestaurantResponse> listRestaurantApprovals(int page, int size) {
+    public PageResponse<RestaurantApprovalResponse> listRestaurantApprovals(int page, int size) {
         return PageResponse.from(restaurantApprovalRequestRepository.findPending(pageable(page, size, "createdAt", "createdAt"))
-                .map(request -> mapRestaurant(request.getRestaurant())));
+                .map(request -> RestaurantApprovalResponse.builder()
+                        .requestId(request.getId())
+                        .restaurantId(request.getRestaurant().getId())
+                        .restaurant(mapRestaurant(request.getRestaurant()))
+                        .build()));
     }
 
     @Transactional(readOnly = true)
@@ -323,6 +382,12 @@ public class AdminManagementService {
         return userRepository.findById(userId).map(User::getEmail).orElse("unknown");
     }
 
+    private void validateCompanyMembershipRole(com.qrmenu.common.enums.UserRole role) {
+        if (role == null || !role.isCompanyRole()) {
+            throw new BadRequestException("Company membership role must be COMPANY_ADMIN or COMPANY_USER");
+        }
+    }
+
     private CompanyResponse mapCompany(Company company) {
         return CompanyResponse.builder().id(company.getId()).name(company.getName()).slug(company.getSlug())
                 .description(company.getDescription()).status(company.getStatus().name())
@@ -334,24 +399,29 @@ public class AdminManagementService {
                 .lastName(user.getLastName()).fullName(user.getFullName()).phone(user.getPhone())
                 .globalRole(user.getGlobalRole())
                 .isActive(user.getIsActive()).emailVerified(user.getEmailVerified())
-                .companies(companyUserRepository.findActiveByUserId(user.getId()).stream()
+                .companies(companyUserRepository.findAllByUserId(user.getId()).stream()
                         .map(membership -> new UserResponse.CompanyInfo(membership.getCompany().getId(),
                                 membership.getCompany().getName(), membership.getRole().name())).toList())
                 .lastLoginAt(user.getLastLoginAt()).createdAt(user.getCreatedAt()).build();
     }
 
     private RestaurantResponse mapRestaurant(Restaurant restaurant) {
+        MenuUploadLimit uploadLimit = menuUploadLimitRepository.findByRestaurantId(restaurant.getId())
+                .orElse(MenuUploadLimit.builder()
+                        .monthlyQuota(20)
+                        .uploadsUsedThisMonth(0)
+                        .build());
         return RestaurantResponse.builder().id(restaurant.getId()).companyId(restaurant.getCompany().getId())
                 .name(restaurant.getName()).slug(restaurant.getSlug()).description(restaurant.getDescription())
-                .address(restaurant.getAddress()).phone(restaurant.getPhone()).logoPath(restaurant.getLogoPath())
-                .status(restaurant.getStatus().name()).monthlyUploadQuota(restaurant.getMonthlyUploadQuota())
-                .monthlyUploadsUsed(restaurant.getMonthlyUploadsUsed()).createdAt(restaurant.getCreatedAt())
+                .address(restaurant.getAddress()).phone(restaurant.getPhone())
+                .status(restaurant.getStatus().name()).monthlyUploadQuota(uploadLimit.getMonthlyQuota())
+                .monthlyUploadsUsed(uploadLimit.getUploadsUsedThisMonth()).createdAt(restaurant.getCreatedAt())
                 .updatedAt(restaurant.getUpdatedAt()).build();
     }
 
     private MenuVersionResponse mapMenu(MenuVersion menu) {
         return MenuVersionResponse.builder().id(menu.getId()).restaurantId(menu.getRestaurant().getId())
-                .language(menu.getLanguage().name()).filePath(menu.getFilePath()).fileSizeBytes(menu.getFileSizeBytes())
+                .language(menu.getLanguage().name()).fileSizeBytes(menu.getFileSizeBytes())
                 .fileHash(menu.getFileHash()).pageCount(menu.getPageCount()).status(menu.getStatus().name())
                 .versionNumber(menu.getVersionNumber()).isLive(menu.getIsLive()).createdAt(menu.getCreatedAt())
                 .updatedAt(menu.getUpdatedAt()).build();

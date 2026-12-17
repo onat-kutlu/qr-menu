@@ -1,59 +1,19 @@
-# Faz 5 Test Dokümanı — Read-only Admin Ekranları
+# Faz 5 Testi — Read-only UI
 
-## Amaç
+## Verified UI/API bindings
 
-Admin backend’inin sayfalı response’larını dashboard, şirket, kullanıcı, restoran ve PDF approval ekranlarında doğru göstermek.
+- Dashboard → `/api/admin/dashboard`.
+- Companies/users/restaurants/approvals/audit → corresponding `/api/admin/*` list.
+- Company workspace → `/api/companies`, scoped users/restaurants/menus/assignments.
+- Analytics → same dashboard summary; daily landing/menu counts and top restaurants.
+- Public landing → public metadata endpoint.
 
-## Otomatik testler
+Tables use shared pagination/error/loading/empty handling. Search and filters are carried in query parameters. Physical file paths are not presented.
 
-```bash
-cd frontend
-npm run test -- --run
-npm run build
-npm run lint
-```
+## Current evidence
 
-`ResourceTable.test.tsx` şu davranışları doğrular:
+Frontend component tests and production build passed in the 34-test suite. Existing screens are no longer read-only in all cases; mutation forms implemented in Phase 6 are part of the current product.
 
-- Boş liste response’unda `Kayıt bulunamadı.` görünür.
-- Aktif pagination sonraki sayfayı çağırır.
+## Open runtime check
 
-## Manuel test
-
-1. `http://localhost:8081/login` açılır.
-2. Platform admin ile login olunur.
-3. Dashboard KPI kartları açılır.
-4. Şirketler ekranında arama yapılır.
-5. Şirketler ekranında pagination ileri/geri denenir.
-6. Kullanıcılar ekranında e-posta araması yapılır.
-7. Restoranlar ekranında `ACTIVE`, `INACTIVE`, `PENDING_APPROVAL` filtreleri denenir.
-8. Restoran kota kullanımı `used / quota` formatında kontrol edilir.
-9. PDF Onayları ekranında status filtresi değiştirilir.
-10. Browser Network panelinde şu istekler kontrol edilir:
-
-```text
-GET /api/admin/companies?page=0&size=20
-GET /api/admin/users?page=0&size=20
-GET /api/admin/restaurants?page=0&size=20
-GET /api/admin/pdf-approvals?page=0&size=20&status=PENDING_APPROVAL
-```
-
-## Negatif senaryolar
-
-- Backend kapalıyken ekran anlaşılır hata gösterir.
-- 401 response sonrası login’e dönüş olur.
-- 403 response UI’da yetki hatası olarak görünür.
-- Boş liste ekranı bozulmaz.
-- Son sayfada ileri butonu disabled olur.
-- İlk sayfada geri butonu disabled olur.
-
-## Kabul kriterleri
-
-- [x] Şirket listesi gerçek API’ye bağlı.
-- [x] Kullanıcı listesi gerçek API’ye bağlı.
-- [x] Restoran listesi gerçek API’ye bağlı.
-- [x] PDF approval listesi gerçek API’ye bağlı.
-- [x] Pagination bileşeni mevcut.
-- [x] Search/filter parametreleri API’ye aktarılıyor.
-- [x] ResourceTable component testleri başarılı.
-- [ ] Mutation ekranları Faz 6’da eklenecek.
+Browser rendering against Nginx/backend and responsive manual navigation remain **not executed** because Docker daemon was unavailable.

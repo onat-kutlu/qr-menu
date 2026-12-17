@@ -17,6 +17,8 @@ import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.redis.RedisConnectionFailureException;
+import org.springframework.data.redis.RedisSystemException;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -130,6 +132,16 @@ public class GlobalExceptionHandler {
         );
         
         return new ResponseEntity<>(error, HttpStatus.BAD_REQUEST);
+    }
+
+    @ExceptionHandler({RedisConnectionFailureException.class, RedisSystemException.class})
+    public ResponseEntity<ApiErrorResponse> handleRedisUnavailable(Exception ex, WebRequest request) {
+        log.error("Redis-backed operation is unavailable", ex);
+        return new ResponseEntity<>(ApiErrorResponse.of(
+                "Authentication or rate-limit state is temporarily unavailable",
+                "SERVICE_UNAVAILABLE",
+                503,
+                request.getDescription(false).replace("uri=", "")), HttpStatus.SERVICE_UNAVAILABLE);
     }
     
     @ExceptionHandler(Exception.class)

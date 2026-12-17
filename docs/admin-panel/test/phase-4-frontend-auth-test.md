@@ -1,50 +1,25 @@
-# Faz 4 Test Dokümanı — Frontend İskelet ve Auth
+# Faz 4 Testi — Frontend Auth
 
-## Amaç
-
-React/Vite admin frontend’inin login, token state, protected route ve rol davranışını doğrulamak.
-
-## Otomatik test komutları
+## Executed
 
 ```bash
 cd frontend
-npm run test -- --run
-npm run build
+npm test -- --run
 npm run lint
+npm run build
 ```
 
-## Component testleri
+Result on 2026-12-16: **14 test files / 34 tests passed**; lint/type check and production build passed.
 
-`ProtectedRoute.test.tsx` şu senaryoları doğrular:
+Verified components include protected/platform route, logout local cleanup on success/failure, admin navigation, login/session storage, role labels and company workspace behavior.
 
-1. Session olmayan kullanıcı `/login` sayfasına yönlenir.
-2. `COMPANY_ADMIN` global admin panelinden engellenir ve `/unauthorized` görür.
-3. `ADMIN` platform rolü korumalı dashboard rotasına erişebilir.
+## Runtime semantics
 
-`auth-store.test.ts` şu rol politikasını doğrular:
+- JWT stored in `sessionStorage` as part of login response.
+- 401 clears session and navigates to `/login`.
+- Logout calls server, then always clears local session in `finally`.
+- `ADMIN`/`SUPER_ADMIN` use platform navigation; company roles use company navigation.
 
-- `SUPER_ADMIN` izinli.
-- `ADMIN` izinli.
-- `COMPANY_ADMIN` global panel için izinli değil.
-- `COMPANY_USER` global panel için izinli değil.
+## Not executed
 
-## Manuel test
-
-1. `http://localhost:8081/login` açılır.
-2. Boş form gönderilir; validation mesajı görünür.
-3. Yanlış e-posta/şifre ile hata mesajı görünür.
-4. Başarılı platform admin login sonrası `/dashboard` açılır.
-5. Browser Network panelinde API isteklerinde `Authorization: Bearer ...` header’ı görünür.
-6. Sayfa yenilendiğinde sessionStorage session’ı korunur.
-7. Çıkış sonrası session silinir ve login ekranına dönülür.
-8. Company admin tokenı ile global panele erişim engellenir.
-
-## Kabul kriterleri
-
-- [x] Vite production build başarılı.
-- [x] TypeScript kontrolü başarılı.
-- [x] Protected route testleri mevcut.
-- [x] Role policy testleri mevcut.
-- [ ] Gerçek backend login smoke testi database’de platform admin hesabı seed edildikten sonra yapılacak.
-
-Otomatik component testleri: 4 test başarılı.
+Real backend login, refresh, logout replay and browser route smoke require the disposable Docker stack. `npm run test:e2e` returned **SKIPPED (not passed)** due unavailable Docker daemon.

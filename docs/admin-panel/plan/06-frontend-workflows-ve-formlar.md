@@ -1,39 +1,31 @@
-# Admin Paneli — Faz 6: Formlar ve Admin Workflow’ları
+# Admin Paneli — Faz 6: Workflow Formları
 
-## Amaç
+## Implemented workflows
 
-Admin operasyonlarının frontend üzerinden kontrollü, doğrulanabilir ve auditlenebilir yapılmasını sağlamak.
+- `SUPER_ADMIN`: company create/deactivate; company user create; membership role; user deactivate.
+- `ADMIN` ve `SUPER_ADMIN`: company status, restaurant status/quota, restaurant approve/reject, PDF preview/approve/reject, slug approve.
+- `COMPANY_ADMIN`: restaurant create; company user create; restaurant assignment/izin; menu upload; approved menu publish; QR.
+- `COMPANY_USER`: assignment izni kadar restaurant/menu/QR, upload; approval/publish yok.
 
-## Formlar
+## Form contract
 
-- Şirket oluşturma/düzenleme.
-- Kullanıcı oluşturma/düzenleme/rol/status.
-- Restoran status ve kota.
-- Restoran approval/reject.
-- PDF approve/reject.
-- Slug approve/reject.
+- Menu upload `multipart/form-data`: `restaurantId`, `language`, `file`.
+- Logo upload (backend contract; mevcut UI formu yok): multipart alan `logo`.
+- Approval/publish ayrı çağrılardır; birleşik `approve & publish` yok.
+- Rejection category + reason backend'e JSON olarak gider; upload quota aynı UTC periyodunda iade edilir.
 
-## Kurallar
+## State acceptance
 
-- Client validation ve server validation birlikte çalışır.
-- Reject işlemlerinde kategori ve açıklama zorunludur.
-- Silme/status değişikliği confirmation ister.
-- Başarılı mutation sonrası query invalidate/refetch yapılır.
-- Kritik işlemlerde varsayılan optimistic update kullanılmaz.
-- Hata response’undaki code/message kullanıcıya gösterilir.
-- Başarılı işlemler success toast ile bildirilir.
+- Restaurant: pending → active veya inactive.
+- PDF: pending → approved/rejected; approved → live; eski live → archived.
+- Slug: requested/reserved → current; old → historical + permanent redirect.
+- Tüm kritik mutasyonlar auditlenir; secret/path içerikleri redakte edilir.
 
-## Testler
+## Evidence
 
-- Geçersiz form submit edilemez.
-- Doğru payload endpoint’e gider.
-- 403 formda yetki mesajına dönüşür.
-- Refresh sonrası backend state’i ile UI eşleşir.
-- Audit detail paneli işlem kaydını gösterir.
+Menu, restaurant, company, assignment, audit ve frontend form testleri geçti. Gerçek browser mutation E2E **not executed** because Docker daemon unavailable.
 
-## Kabul kriterleri
+## Açık
 
-- [ ] PDF kategorili olarak reddedilebilir.
-- [ ] Restoran approval sonucu listede güncellenir.
-- [ ] Kota değişikliği backend’de kalıcıdır.
-- [ ] Slug approval sonrası yeni/old slug davranışı görülebilir.
+- [ ] Compose/Playwright flow.
+- [ ] Logo upload için yönetim UI'si mevcut değil; backend API var.

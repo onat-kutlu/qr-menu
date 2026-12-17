@@ -15,7 +15,6 @@ public class MenuVersionResponse {
     private Long id;
     private Long restaurantId;
     private String language;
-    private String filePath;
     private Long fileSizeBytes;
     private String fileHash;
     private Integer pageCount;

@@ -34,3 +34,6 @@ server:
 app:
   jwt:
     secret: ${JWT_SECRET:local-qr-menu-jwt-secret-2026-development-only-change-this-value-0001}
+  auth:
+    recovery:
+      fixed-codes-enabled: true

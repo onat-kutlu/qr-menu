@@ -19,8 +19,10 @@ import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.MediaTypeFactory;
+import org.springframework.http.HttpStatus;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.net.URI;
 
 @RestController
 @RequestMapping("/api/public/menus")
@@ -36,6 +38,12 @@ public class PublicRestaurantController {
             HttpServletRequest request) {
         String userAgent = request.getHeader("User-Agent");
         String ipAddress = ClientIpResolver.resolve(request);
+        String canonicalSlug = publicRestaurantService.getCanonicalSlug(slug);
+        if (!canonicalSlug.equals(slug)) {
+            return ResponseEntity.status(HttpStatus.MOVED_PERMANENTLY)
+                    .location(canonicalUri("/api/public/menus/" + canonicalSlug, request))
+                    .build();
+        }
         return ResponseEntity.ok(ApiResponse.success("Restaurant info retrieved",
                 publicRestaurantService.getPublicRestaurantInfo(slug, visitId, ipAddress, userAgent)));
     }
@@ -48,6 +56,12 @@ public class PublicRestaurantController {
             HttpServletRequest request) {
         String userAgent = request.getHeader("User-Agent");
         String ipAddress = ClientIpResolver.resolve(request);
+        String canonicalSlug = publicRestaurantService.getCanonicalSlug(slug);
+        if (!canonicalSlug.equals(slug)) {
+            return ResponseEntity.status(HttpStatus.PERMANENT_REDIRECT)
+                    .location(canonicalUri("/api/public/menus/" + canonicalSlug + "/open", request))
+                    .build();
+        }
         return ResponseEntity.ok(ApiResponse.success("Menu opened",
                 publicRestaurantService.openMenu(slug, lang, visitId, ipAddress, userAgent)));
     }
@@ -60,6 +74,12 @@ public class PublicRestaurantController {
             HttpServletRequest request) throws java.io.IOException {
         String userAgent = request.getHeader("User-Agent");
         String ipAddress = ClientIpResolver.resolve(request);
+        String canonicalSlug = publicRestaurantService.getCanonicalSlug(slug);
+        if (!canonicalSlug.equals(slug)) {
+            return ResponseEntity.status(HttpStatus.PERMANENT_REDIRECT)
+                    .location(canonicalUri("/api/public/menus/" + canonicalSlug + "/pdf", request))
+                    .build();
+        }
         Path pdfPath = publicRestaurantService.getLivePdfPath(slug, lang, visitId, ipAddress, userAgent);
         InputStreamResource resource = new InputStreamResource(Files.newInputStream(pdfPath));
         String normalizedLanguage = lang == null || lang.isBlank() ? "tr" : lang.toLowerCase(java.util.Locale.ROOT);
@@ -74,11 +94,22 @@ public class PublicRestaurantController {
     }
 
         @GetMapping("/{slug}/logo")
-        public ResponseEntity<Resource> logo(@PathVariable String slug) throws java.io.IOException {
+        public ResponseEntity<Resource> logo(@PathVariable String slug, HttpServletRequest request) throws java.io.IOException {
+                String canonicalSlug = publicRestaurantService.getCanonicalSlug(slug);
+                if (!canonicalSlug.equals(slug)) {
+                    return ResponseEntity.status(HttpStatus.MOVED_PERMANENTLY)
+                            .location(canonicalUri("/api/public/menus/" + canonicalSlug + "/logo", request))
+                            .build();
+                }
                 Path logoPath = publicRestaurantService.getLogoPath(slug);
                 InputStreamResource resource = new InputStreamResource(Files.newInputStream(logoPath));
                 MediaType contentType = MediaTypeFactory.getMediaType(logoPath.getFileName().toString())
                                 .orElse(MediaType.APPLICATION_OCTET_STREAM);
                 return ResponseEntity.ok().contentType(contentType).cacheControl(org.springframework.http.CacheControl.noCache()).body(resource);
+        }
+
+        private URI canonicalUri(String path, HttpServletRequest request) {
+                String query = request.getQueryString();
+                return URI.create(query == null || query.isBlank() ? path : path + "?" + query);
         }
 }

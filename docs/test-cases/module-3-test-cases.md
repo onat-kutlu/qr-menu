@@ -1,18 +1,10 @@
-# Modül 3 Test Cases — Restoran ve Slug Yönetimi
+# Modül 3 — Restoran, Assignment ve Slug
 
-## 1. Restoran Oluşturma
-- Kullanıcı valid company bilgisi ile restoran oluşturabilir.
-- Restoran oluşturma işlemi PENDING_APPROVAL status ile kaydedilir.
-- Aynı slug ile ikinci restoran oluşturulamaz.
-
-## 2. Admin Onay Akışı
-- Admin restoranı onaylayabilir ve status ACTIVE olur.
-- Yetkisiz kullanıcı restoran onayı yapamaz.
-
-## 3. Slug Yönetimi
-- Restoran slug'i benzersiz olmalıdır.
-- Eski slug yeni slug'a yönlendirme mantığı için kayıt tutulmalıdır.
-
-## 4. Yetki Kontrolü
-- Firma admini sadece kendi şirketindeki restoranları yönetebilir.
-- Başka şirketin restoran verisine erişemez.
+- Company Admin restoran oluşturur: `PENDING_APPROVAL`.
+- Platform Admin/Super Admin approve `ACTIVE`, reject `INACTIVE`.
+- Slug registry `CURRENT/HISTORICAL/RESERVED`; normalized global uniqueness.
+- Company Admin slug değişikliği ister; platform onaylar.
+- Historical public slug permanent redirect: info/logo 301, open/PDF 308.
+- QR path `/qr/menu/{slug}`; new menu publication does not change QR.
+- Restaurant create/approval/slug/redirect/permissions tests passed.
+- Container/browser QR smoke **not executed** (Docker unavailable).

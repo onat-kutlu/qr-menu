@@ -6,7 +6,10 @@ import com.qrmenu.auth.entity.CompanyUser;
 import com.qrmenu.auth.entity.User;
 import com.qrmenu.auth.repository.CompanyUserRepository;
 import com.qrmenu.auth.repository.UserRepository;
+import com.qrmenu.audit.service.AuditService;
 import com.qrmenu.common.exception.UnauthorizedException;
+import com.qrmenu.common.security.ActiveJwtSessionService;
+import com.qrmenu.common.security.AuthRecoveryPolicy;
 import com.qrmenu.common.security.JwtTokenProvider;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -28,7 +31,7 @@ import java.util.concurrent.TimeUnit;
  * - Token validation via Redis
  * - Logout with token invalidation
  * - Token refresh
- * - Mock email verification and password reset
+ * - Profile-gated MVP verification and safe password recovery
  */
 @Slf4j
 @Service
@@ -41,12 +44,14 @@ public class AuthService {
     private final JwtTokenProvider jwtTokenProvider;
     private final PasswordEncoder passwordEncoder;
     private final RedisTemplate<String, String> redisTemplate;
+    private final ActiveJwtSessionService activeJwtSessionService;
+    private final AuthRecoveryPolicy authRecoveryPolicy;
+    private final AuditService auditService;
 
     private static final String TOKEN_BLACKLIST_PREFIX = "token:blacklist:";
     private static final String VERIFICATION_CODE_PREFIX = "verification:";
     private static final String RESET_TOKEN_PREFIX = "reset:";
-    private static final long TOKEN_EXPIRATION_HOURS = 24;
-    private static final String MOCK_VERIFICATION_CODE = "123456";
+    private static final String UNKNOWN_RESET_USER = "unknown";
 
     /**
      * Authenticate user with email and password.
@@ -57,18 +62,26 @@ public class AuthService {
      * @throws UnauthorizedException if credentials are invalid
      */
     public LoginResponse login(LoginRequest request) {
+        return login(request, null, null);
+    }
+
+    public LoginResponse login(LoginRequest request, String ipAddress, String userAgent) {
         log.debug("Login attempt for email: {}", request.getEmail());
 
         // Find user by email
         User user = userRepository.findActiveByEmail(request.getEmail())
                 .orElseThrow(() -> {
                     log.warn("Login failed: user not found or inactive - {}", request.getEmail());
+                    auditService.logFailure(null, request.getEmail(), "LOGIN",
+                            "Invalid credentials", "User", null, ipAddress, userAgent);
                     return new UnauthorizedException("Invalid email or password");
                 });
 
         // Verify password
         if (!passwordEncoder.matches(request.getPassword(), user.getPasswordHash())) {
             log.warn("Login failed: invalid password - {}", request.getEmail());
+            auditService.logFailure(user.getId(), user.getEmail(), "LOGIN",
+                    "Invalid credentials", "User", user.getId(), ipAddress, userAgent);
             throw new UnauthorizedException("Invalid email or password");
         }
 
@@ -78,15 +91,14 @@ public class AuthService {
         // Generate JWT token
         String token = jwtTokenProvider.generateToken(user, companyUsers);
 
-        // Store token in Redis for validation (with TTL)
-        String tokenKey = "token:" + token;
-        redisTemplate.opsForValue().set(tokenKey, user.getId().toString(), TOKEN_EXPIRATION_HOURS, TimeUnit.HOURS);
+        activeJwtSessionService.register(token, user.getId());
 
         // Update last login
         user.setLastLoginAt(LocalDateTime.now());
         userRepository.save(user);
 
         log.info("Successful login for user: {} (ID: {})", request.getEmail(), user.getId());
+        auditService.logLogin(user.getId(), user.getEmail(), ipAddress, userAgent, true);
 
         return LoginResponse.builder()
                 .token(token)
@@ -112,16 +124,22 @@ public class AuthService {
      * @param token JWT token to invalidate
      */
     public void logout(String token) {
+        logout(token, null, null);
+    }
+
+    public void logout(String token, String ipAddress, String userAgent) {
         log.debug("Logout: invalidating token");
 
-        // Remove token from valid tokens
-        String tokenKey = "token:" + token;
-        redisTemplate.delete(tokenKey);
-
-        // Add token to blacklist (in case it's still valid)
-        String blacklistKey = TOKEN_BLACKLIST_PREFIX + token;
-        long ttl = TOKEN_EXPIRATION_HOURS;
-        redisTemplate.opsForValue().set(blacklistKey, "true", ttl, TimeUnit.HOURS);
+        Long userId = null;
+        String email = "unknown";
+        try {
+            userId = jwtTokenProvider.getUserIdFromToken(token);
+            email = userRepository.findById(userId).map(User::getEmail).orElse("unknown");
+        } catch (RuntimeException ignored) {
+            log.debug("Could not resolve logout actor");
+        }
+        activeJwtSessionService.revoke(token);
+        auditService.logLogout(userId, email, ipAddress, userAgent);
 
         log.info("Token invalidated successfully");
     }
@@ -146,7 +164,7 @@ public class AuthService {
     }
 
     /**
-     * Generate a verification code (mock - always returns 123456).
+     * Generate a verification code.
      *
      * @param userId User ID to generate code for
      * @return Verification code
@@ -154,8 +172,9 @@ public class AuthService {
     public String generateVerificationCode(Long userId) {
         log.debug("Generating verification code for user: {}", userId);
         String key = VERIFICATION_CODE_PREFIX + userId;
-        redisTemplate.opsForValue().set(key, MOCK_VERIFICATION_CODE, 24, TimeUnit.HOURS);
-        return MOCK_VERIFICATION_CODE;
+        String code = authRecoveryPolicy.newVerificationCode();
+        redisTemplate.opsForValue().set(key, code, 1, TimeUnit.HOURS);
+        return code;
     }
 
     /**
@@ -185,12 +204,16 @@ public class AuthService {
 
         redisTemplate.delete(key);
         log.info("Email verified for user: {}", userId);
+        auditService.logTransition(userId, user.getEmail(), "VERIFY_EMAIL",
+                "Verified email address", "User", userId,
+                java.util.Map.of("emailVerified", false),
+                java.util.Map.of("emailVerified", true), java.util.Map.of(), null, null);
 
         return true;
     }
 
     /**
-     * Generate a password reset token (mock).
+     * Generate a password reset token without revealing account existence.
      *
      * @param email User email
      * @return Password reset token
@@ -198,14 +221,14 @@ public class AuthService {
     public String generatePasswordResetToken(String email) {
         log.debug("Generating password reset token for email: {}", email);
 
-        User user = userRepository.findActiveByEmail(email)
-                .orElseThrow(() -> new UnauthorizedException("User not found"));
-
         String resetToken = generateRandomToken();
         String key = RESET_TOKEN_PREFIX + resetToken;
-        redisTemplate.opsForValue().set(key, user.getId().toString(), 1, TimeUnit.HOURS); // 1 hour validity
+        String resetUser = userRepository.findActiveByEmail(email.trim())
+                .map(user -> user.getId().toString())
+                .orElse(UNKNOWN_RESET_USER);
+        redisTemplate.opsForValue().set(key, resetUser, 1, TimeUnit.HOURS);
 
-        log.info("Password reset token generated for user: {}", user.getId());
+        log.debug("Password reset request processed for email: {}", email);
         return resetToken;
     }
 
@@ -227,15 +250,32 @@ public class AuthService {
             return false;
         }
 
-        Long userId = Long.parseLong(userIdStr);
+        if (UNKNOWN_RESET_USER.equals(userIdStr)) {
+            redisTemplate.delete(key);
+            return false;
+        }
+
+        Long userId;
+        try {
+            userId = Long.parseLong(userIdStr);
+        } catch (NumberFormatException ex) {
+            redisTemplate.delete(key);
+            return false;
+        }
         User user = userRepository.findActiveById(userId)
                 .orElseThrow(() -> new UnauthorizedException("User not found"));
 
         user.setPasswordHash(passwordEncoder.encode(newPassword));
         userRepository.save(user);
 
+        activeJwtSessionService.revokeAll(userId);
         redisTemplate.delete(key);
         log.info("Password reset successful for user: {}", userId);
+        auditService.logTransition(userId, user.getEmail(), "RESET_PASSWORD",
+                "Reset password and revoked sessions", "User", userId,
+                java.util.Map.of("credentialVersion", "previous"),
+                java.util.Map.of("credentialVersion", "new"),
+                java.util.Map.of("sessionsRevoked", true), null, null);
 
         return true;
     }
@@ -258,12 +298,10 @@ public class AuthService {
         List<CompanyUser> companyUsers = companyUserRepository.findActiveByUserId(userId);
         String newToken = jwtTokenProvider.generateToken(user, companyUsers);
 
-        // Store new token in Redis
-        String tokenKey = "token:" + newToken;
-        redisTemplate.opsForValue().set(tokenKey, user.getId().toString(), TOKEN_EXPIRATION_HOURS, TimeUnit.HOURS);
+        activeJwtSessionService.register(newToken, user.getId());
 
         // Invalidate old token
-        logout(oldToken);
+        activeJwtSessionService.revoke(oldToken);
 
         log.info("Token refreshed for user: {}", userId);
         return newToken;

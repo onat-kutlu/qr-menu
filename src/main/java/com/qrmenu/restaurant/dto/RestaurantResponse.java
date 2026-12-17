@@ -19,7 +19,6 @@ public class RestaurantResponse {
     private String description;
     private String address;
     private String phone;
-    private String logoPath;
     private String status;
     private Integer monthlyUploadQuota;
     private Integer monthlyUploadsUsed;

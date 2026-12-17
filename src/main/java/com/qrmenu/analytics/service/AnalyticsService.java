@@ -13,6 +13,8 @@ import org.springframework.transaction.annotation.Propagation;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 
 @Slf4j
 @Service
@@ -33,19 +35,43 @@ public class AnalyticsService {
     }
 
     public void recordEvent(String eventType, Restaurant restaurant, MenuVersion.Language language, String visitId, String ipAddress, String userAgent, String metadata) {
+        if (restaurant == null || restaurant.getId() == null) {
+            return;
+        }
+        if (!"LANDING_VIEW".equals(eventType) && !"MENU_OPEN".equals(eventType)) {
+            throw new IllegalArgumentException("Unsupported analytics event type: " + eventType);
+        }
+
+        String normalizedVisitId = normalizeVisitId(visitId);
+        if (normalizedVisitId != null) {
+            LocalDateTime start = LocalDate.now().atStartOfDay();
+            if (analyticsEventRepository.eventExistsForVisit(
+                    eventType, restaurant.getId(), normalizedVisitId, language, start, start.plusDays(1))) {
+                return;
+            }
+        }
+
         AnalyticsEvent event = AnalyticsEvent.builder()
                 .eventType(eventType)
-                .restaurantId(restaurant != null ? restaurant.getId() : null)
-                .companyId(restaurant != null && restaurant.getCompany() != null ? restaurant.getCompany().getId() : null)
+                .restaurantId(restaurant.getId())
+                .companyId(restaurant.getCompany() != null ? restaurant.getCompany().getId() : null)
                 .language(language)
-                .visitId(visitId)
+                .visitId(normalizedVisitId)
                 .ipHash(hashIp(ipAddress))
                 .userAgent(userAgent)
                 .metadata(metadata)
                 .build();
 
         analyticsEventRepository.save(event);
-        log.info("Analytics event: {} for restaurant {}", eventType, restaurant != null ? restaurant.getId() : null);
+        log.info("Analytics event: {} for restaurant {}", eventType, restaurant.getId());
+    }
+
+    private String normalizeVisitId(String visitId) {
+        if (visitId == null || visitId.isBlank()) {
+            return null;
+        }
+        String normalized = visitId.trim();
+        return normalized.length() <= 100 ? normalized : normalized.substring(0, 100);
     }
 
     private String hashIp(String ipAddress) {

@@ -4,6 +4,5 @@ public enum RestaurantPermission {
     VIEW_RESTAURANT,
     VIEW_MENU,
     UPLOAD_MENU,
-    VIEW_ANALYTICS,
-    MANAGE_MENU
+    VIEW_QR_CODE
 }

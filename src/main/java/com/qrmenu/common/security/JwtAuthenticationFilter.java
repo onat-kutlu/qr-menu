@@ -119,23 +119,18 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         if (user == null) {
             return null;
         }
-        if (user.getGlobalRole() != null && user.getGlobalRole().isAdmin()) {
+        if (user.getGlobalRole() != null && user.getGlobalRole().isPlatformRole()) {
             return user.getGlobalRole().name();
         }
         return companyUserRepository.findActiveByUserId(userId).stream()
                 .map(CompanyUser::getRole)
-                .filter(java.util.Objects::nonNull)
+                .filter(role -> role != null && role.isCompanyRole())
                 .min(java.util.Comparator.comparingInt(this::roleRank))
                 .map(Enum::name)
                 .orElse(null);
     }
 
     private int roleRank(UserRole role) {
-        return switch (role) {
-            case SUPER_ADMIN -> 0;
-            case ADMIN -> 1;
-            case COMPANY_ADMIN -> 2;
-            case COMPANY_USER -> 3;
-        };
+        return role.isCompanyAdmin() ? 0 : 1;
     }
 }

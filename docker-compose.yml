@@ -64,6 +64,7 @@ services:
     volumes:
       - ${STORAGE_HOST_PATH:-./storage}/logs:/app/storage/logs
       - ${STORAGE_HOST_PATH:-./storage}/menus:/app/storage/menus
+      - ${STORAGE_HOST_PATH:-./storage}/logos:/app/storage/logos
       - ${STORAGE_HOST_PATH:-./storage}/backups:/app/storage/backups
     ports:
       - "127.0.0.1:${SERVER_HOST_PORT:-8080}:8080"
@@ -108,9 +109,19 @@ services:
     ports:
       - "${NGINX_HTTP_PORT:-8081}:80"
       - "${NGINX_HTTPS_PORT:-8443}:443"
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:-}
     volumes:
-      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+      - ${NGINX_CONFIG_FILE:-./nginx.conf}:/etc/nginx/templates/qr-menu.conf.template:ro
+      - ${TLS_CERT_DIR:-./storage/tls}:/etc/nginx/certs:ro
       - ./storage/logs/nginx:/var/log/nginx
+    command:
+      - /bin/sh
+      - -ec
+      - |
+        mkdir -p /etc/nginx/runtime
+        envsubst '$$APP_DOMAIN' < /etc/nginx/templates/qr-menu.conf.template > /etc/nginx/runtime/nginx.conf
+        exec nginx -g 'daemon off;' -c /etc/nginx/runtime/nginx.conf
     networks:
       - qr-menu-network
     restart: unless-stopped

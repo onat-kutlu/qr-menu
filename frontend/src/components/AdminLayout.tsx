@@ -1,7 +1,8 @@
 import { NavLink, Outlet, useNavigate } from 'react-router-dom';
-import { BarChart3, Building2, ClipboardCheck, LayoutDashboard, LogOut, ShieldCheck, Users } from 'lucide-react';
+import { BarChart3, Building2, ClipboardCheck, FileClock, LayoutDashboard, LogOut, ShieldCheck, Users } from 'lucide-react';
 import { isPlatformAdmin, useAuthStore } from '../lib/auth-store';
 import { getRoleLabel, LanguageSwitcher, useLocale } from '../lib/i18n';
+import { logout as logoutRequest } from '../lib/api-client';
 
 const platformLinks = [
   { to: '/dashboard', label: 'nav.dashboard', icon: LayoutDashboard },
@@ -10,6 +11,7 @@ const platformLinks = [
   { to: '/dashboard/restaurants', label: 'nav.restaurants', icon: Building2 },
   { to: '/dashboard/approvals', label: 'nav.approvals', icon: ClipboardCheck },
   { to: '/dashboard/analytics', label: 'nav.analytics', icon: BarChart3 },
+  { to: '/dashboard/audit', label: 'nav.audit', icon: FileClock },
 ];
 
 const companyLinks = [
@@ -27,9 +29,15 @@ export function AdminLayout() {
   const { t } = useLocale();
   const links = isPlatformAdmin(session?.highestRole) ? platformLinks : companyLinks;
 
-  function logout() {
-    clearSession();
-    navigate('/login', { replace: true });
+  async function logout() {
+    try {
+      await logoutRequest();
+    } catch {
+      // Local logout must still complete when the session service is unavailable.
+    } finally {
+      clearSession();
+      navigate('/login', { replace: true });
+    }
   }
 
   return (

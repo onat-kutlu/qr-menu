@@ -1,87 +1,34 @@
-# Faz 8 Test Dokümanı — Kalite Kapısı ve Kabul
+# Faz 8 Testi — Kalite Kapısı ve Kabul
 
-## Amaç
-
-Faz 3-7 geliştirmelerini backend, frontend, Docker ve manuel akış olarak birlikte kabul etmek.
-
-## Backend kalite kapısı
+## Executed commands
 
 ```bash
-export JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home
-mvn test
+bash scripts/quality-gates.sh
+docker compose config --quiet
+cd frontend && npm run test:e2e
 ```
 
-Kontroller:
+## Evidence 2026-12-16
 
-- Admin CRUD service testleri.
-- 401/403 security testleri.
-- Pagination/filter testleri.
-- Approval state testleri.
-- PDF rejection testleri.
-- Slug history testleri.
+- Backend: 170 tests, 0 failures/errors; 2 Docker Testcontainers skipped; 168 executed.
+- Frontend: 14 test files, 34 tests passed.
+- Type/lint and Vite production build passed.
+- Compose config and shell syntax passed.
+- Playwright stack: **SKIPPED (not passed)** because Docker daemon unavailable.
 
-## Frontend kalite kapısı
+## Acceptance
 
-```bash
-cd frontend
-npm run test -- --run
-npm run build
-npm run lint
-```
+### Accepted
 
-Kontroller:
+- [x] Java 21 compile/build/test gate.
+- [x] Backend role, tenant, state, quota, storage, slug, audit, analytics and rate-limit unit/static tests.
+- [x] Frontend components, forms and route tests.
+- [x] Static Compose/deploy script validation.
 
-- Protected route.
-- Platform role policy.
-- ResourceTable empty state.
-- Pagination button behavior.
-- Mutation form TypeScript sözleşmesi.
-- Production bundle.
+### Not accepted yet
 
-## Docker kalite kapısı
+- [ ] Docker runtime stack/browser E2E.
+- [ ] VPS deployment/rollback smoke.
+- [ ] Production TLS domain/certificate smoke.
 
-```bash
-docker-compose config
-docker-compose up -d --build
-docker ps
-curl -f http://localhost:8081/health
-curl -f http://localhost:8081/api/health
-curl -f http://localhost:8081/
-```
-
-## Manuel kabul senaryosu
-
-```text
-login
-→ dashboard
-→ şirket oluştur/status değiştir
-→ kullanıcı oluştur/rol değiştir/pasifleştir
-→ restoran status/kota değiştir
-→ restoran approval approve/reject
-→ PDF approve/reject
-→ slug approval
-→ audit kaydını kontrol et
-→ logout
-```
-
-## Mevcut doğrulama sonucu
-
-- Backend: **38 test, 0 failure, 0 error**.
-- Frontend: **6 test, 0 failure**.
-- Frontend build: başarılı.
-- Frontend lint/typecheck: başarılı.
-- Compose config: başarılı.
-- Güncel Docker image HTTP smoke testi: Docker daemon kapalı olduğu için beklemede.
-- Local preflight: başarılı.
-- MVP/preprod preflight: örnek JWT secret nedeniyle bilinçli olarak reddediliyor.
-
-## Bilinen kapsam sınırları
-
-- Full audit detail/export ekranı Faz 3’ün sonraki dilimidir.
-- PDF preview/download endpointi henüz eklenmedi.
-- Gerçek platform admin DB seed akışı henüz otomatik değildir.
-- Playwright browser E2E suite henüz eklenmedi.
-
-## Kabul kararı
-
-Faz 3-6 kod ve otomatik test açısından kabul edilebilir durumdadır. Faz 7-8’in son Docker/browser kabulü Docker Desktop çalıştırıldıktan sonra tamamlanmalıdır.
+Temporary IP/HTTP is only a current MVP test mode. It cannot satisfy production TLS acceptance. Production TLS is terminated by `nginx-tls.conf`; the Docker-internal backend upstream intentionally remains HTTP and `application-prod.yml` has backend SSL disabled.

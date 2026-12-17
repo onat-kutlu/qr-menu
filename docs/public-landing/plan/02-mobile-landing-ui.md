@@ -1,33 +1,19 @@
 # Public Landing — Faz 2: Mobil UI
 
-## Amaç
+## Current screen
 
-QR okutulduğunda restoran bilgisini hızlı ve mobil öncelikli göstermek.
+`/qr/menu/:slug` is anonymous and responsive. It renders:
 
-## Ekran
+- Restaurant name, address, phone.
+- Persisted opaque logo endpoint, otherwise initials.
+- Only languages having `LIVE` menus.
+- Same-tab links to direct PDF stream.
+- Loading/error/no-menu states and Turkish/English interface switch.
 
-- Restoran logo veya baş harf avatarı.
-- Restoran adı.
-- Adres.
-- Telefon `tel:` linki.
-- LIVE dil butonları.
-- Aynı sekmede PDF görüntüleme.
-- Loading, empty, not-found ve API error state’leri.
+The browser creates a stable random `visitId` in localStorage and adds it to metadata/PDF queries. Historical API redirect data causes canonical React route history replacement.
 
-## Responsive kurallar
+## Acceptance
 
-- 320px altına taşma olmamalı.
-- Safe-area padding kullanılmalı.
-- Butonlar minimum 44px dokunmatik hedefte olmalı.
-- Uzun restoran adı/adres wrap olmalı.
-- `scrollWidth <= innerWidth` olmalı.
-- İçerik tek kolon, max-width kontrollü olmalı.
-- PDF linki frontend’de manuel path üretmemeli; `/api/public/.../pdf` kullanmalı.
+Automated PublicLanding component tests cover 12 scenarios including canonical aliasing, visit ID, no menu, missing logo and links. Frontend 34/34 tests and build passed.
 
-## Kabul
-
-- `/qr/menu/:slug` route’u auth istemeden açılır.
-- Sadece canlı diller görünür.
-- Logo yoksa baş harf gösterilir.
-- Menü yoksa anlaşılır durum mesajı gösterilir.
-- PDF aynı sekmede açılır.
+Manual mobile viewport/device acceptance is **not executed**. Run Safari/Chrome devices only after Docker stack or disposable E2E target is running.

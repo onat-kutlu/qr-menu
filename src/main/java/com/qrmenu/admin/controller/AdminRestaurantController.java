@@ -6,6 +6,7 @@ import com.qrmenu.admin.dto.RejectRestaurantRequest;
 import com.qrmenu.admin.service.AdminManagementService;
 import com.qrmenu.common.response.ApiResponse;
 import com.qrmenu.restaurant.dto.RestaurantResponse;
+import com.qrmenu.restaurant.dto.RestaurantApprovalResponse;
 import com.qrmenu.restaurant.service.RestaurantService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -23,7 +24,7 @@ public class AdminRestaurantController {
     private final RestaurantService restaurantService;
 
     @GetMapping("/approvals")
-    public ApiResponse<PageResponse<RestaurantResponse>> approvals(
+    public ApiResponse<PageResponse<RestaurantApprovalResponse>> approvals(
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         return ApiResponse.success("Restaurant approvals retrieved", adminManagementService.listRestaurantApprovals(page, size));
@@ -54,13 +55,13 @@ public class AdminRestaurantController {
     }
 
     @PostMapping("/approvals/{requestId}/approve")
-    public ApiResponse<RestaurantResponse> approve(@PathVariable Long requestId, Authentication authentication) {
+    public ApiResponse<RestaurantApprovalResponse> approve(@PathVariable Long requestId, Authentication authentication) {
         return ApiResponse.success("Restaurant approved", restaurantService.approveRestaurantByRequest(
                 requestId, Long.parseLong(authentication.getName())));
     }
 
     @PostMapping("/approvals/{requestId}/reject")
-    public ApiResponse<RestaurantResponse> reject(@PathVariable Long requestId,
+    public ApiResponse<RestaurantApprovalResponse> reject(@PathVariable Long requestId,
                                                    @Valid @RequestBody RejectRestaurantRequest request,
                                                    Authentication authentication) {
         return ApiResponse.success("Restaurant rejected", restaurantService.rejectRestaurantApproval(

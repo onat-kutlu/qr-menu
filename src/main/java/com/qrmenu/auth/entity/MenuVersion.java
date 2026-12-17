@@ -9,6 +9,7 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 
 import java.time.LocalDateTime;
+import java.time.LocalDate;
 
 @Entity
 @Table(name = "menu_versions", indexes = {
@@ -56,6 +57,9 @@ public class MenuVersion {
 
     @Column(name = "version_number", nullable = false)
     private Integer versionNumber;
+
+    @Column(name = "quota_period_start", nullable = false)
+    private LocalDate quotaPeriodStart;
 
     @Column(name = "is_live", nullable = false)
     @Builder.Default

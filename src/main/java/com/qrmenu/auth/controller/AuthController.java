@@ -1,12 +1,15 @@
 package com.qrmenu.auth.controller;
 
 import com.qrmenu.auth.dto.CreateUserRequest;
+import com.qrmenu.auth.dto.ChangePasswordRequest;
 import com.qrmenu.auth.dto.LoginRequest;
 import com.qrmenu.auth.dto.LoginResponse;
 import com.qrmenu.auth.dto.UserResponse;
 import com.qrmenu.auth.service.AuthService;
 import com.qrmenu.auth.service.UserService;
 import com.qrmenu.common.response.ApiResponse;
+import com.qrmenu.common.security.AuthRecoveryPolicy;
+import com.qrmenu.common.util.ClientIpResolver;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Email;
@@ -17,6 +20,7 @@ import org.springframework.validation.annotation.Validated;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
 /**
@@ -38,6 +42,7 @@ public class AuthController {
 
     private final AuthService authService;
     private final UserService userService;
+    private final AuthRecoveryPolicy authRecoveryPolicy;
 
     /**
      * User login endpoint.
@@ -46,9 +51,12 @@ public class AuthController {
      * @return LoginResponse with JWT token
      */
     @PostMapping("/login")
-    public ResponseEntity<ApiResponse<LoginResponse>> login(@Valid @RequestBody LoginRequest request) {
+    public ResponseEntity<ApiResponse<LoginResponse>> login(
+            @Valid @RequestBody LoginRequest request,
+            HttpServletRequest httpRequest) {
         log.debug("Login endpoint called for email: {}", request.getEmail());
-        LoginResponse response = authService.login(request);
+        LoginResponse response = authService.login(
+                request, ClientIpResolver.resolve(httpRequest), httpRequest.getHeader("User-Agent"));
         return ResponseEntity.ok(ApiResponse.success("Login successful", response));
     }
 
@@ -62,7 +70,7 @@ public class AuthController {
     @PostMapping("/logout")
     public ResponseEntity<ApiResponse<Void>> logout(HttpServletRequest request) {
         String token = extractTokenFromRequest(request);
-        authService.logout(token);
+        authService.logout(token, ClientIpResolver.resolve(request), request.getHeader("User-Agent"));
         return ResponseEntity.ok(ApiResponse.success("Logout successful"));
     }
 
@@ -94,8 +102,7 @@ public class AuthController {
     }
 
     /**
-     * Verify email endpoint (mock).
-     * Default verification code: 123456
+     * Verify email endpoint.
      *
      * @param userId User ID
      * @param code Verification code
@@ -117,8 +124,8 @@ public class AuthController {
     }
 
     /**
-     * Forgot password endpoint (mock).
-     * Generates a password reset token.
+     * Forgot password endpoint.
+     * Always returns the same response regardless of account existence.
      *
      * @param email User email
      * @return Success response with message
@@ -131,8 +138,7 @@ public class AuthController {
     }
 
     /**
-     * Reset password endpoint (mock).
-     * Default reset code: 123456
+     * Reset password endpoint.
      *
      * @param resetToken Password reset token
      * @param newPassword New password
@@ -153,9 +159,19 @@ public class AuthController {
         }
     }
 
+    @PostMapping("/change-password")
+    public ResponseEntity<ApiResponse<Void>> changePassword(
+            @Valid @RequestBody ChangePasswordRequest request,
+            Authentication authentication
+    ) {
+        Long userId = Long.parseLong(authentication.getName());
+        userService.changePassword(userId, request.oldPassword(), request.newPassword());
+        return ResponseEntity.ok(ApiResponse.success("Password changed successfully"));
+    }
+
     /**
-     * Request email verification code (mock).
-     * Always sends 123456.
+     * Request email verification code.
+     * A code is included in the response only under the explicit MVP/test policy.
      *
      * @param userId User ID
      * @return Success response with code
@@ -164,7 +180,10 @@ public class AuthController {
     public ResponseEntity<ApiResponse<String>> requestVerificationCode(@RequestParam @NotNull Long userId) {
         log.debug("Verification code request for user: {}", userId);
         String code = authService.generateVerificationCode(userId);
-        return ResponseEntity.ok(ApiResponse.success("Verification code sent (mock: " + code + ")", code));
+        if (!authRecoveryPolicy.mayExposeFixedCode()) {
+            return ResponseEntity.ok(ApiResponse.success("Verification code sent"));
+        }
+        return ResponseEntity.ok(ApiResponse.success("Verification code sent (MVP test mode)", code));
     }
 
     /**

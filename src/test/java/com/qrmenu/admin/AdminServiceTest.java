@@ -2,14 +2,11 @@ package com.qrmenu.admin;
 
 import com.qrmenu.admin.dto.DashboardSummaryResponse;
 import com.qrmenu.admin.service.AdminService;
-import com.qrmenu.analytics.entity.AnalyticsEvent;
 import com.qrmenu.analytics.repository.AnalyticsEventRepository;
 import com.qrmenu.audit.entity.AuditLog;
 import com.qrmenu.audit.repository.AuditLogRepository;
-import com.qrmenu.auth.entity.Company;
 import com.qrmenu.auth.entity.MenuVersion;
 import com.qrmenu.auth.entity.Restaurant;
-import com.qrmenu.auth.entity.User;
 import com.qrmenu.auth.repository.CompanyRepository;
 import com.qrmenu.auth.repository.UserRepository;
 import com.qrmenu.common.enums.UserRole;
@@ -25,6 +22,9 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.ArgumentMatchers.*;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -53,62 +53,24 @@ class AdminServiceTest {
 
     @Test
     void shouldBuildDashboardSummaryWithCountsAndAuditLogs() {
-        Company company = Company.builder()
-                .id(1L)
-                .name("Acme")
-                .slug("acme")
-                .status(Company.CompanyStatus.ACTIVE)
-                .createdBy(User.builder().id(10L).email("owner@example.com").build())
-                .createdAt(LocalDateTime.now())
-                .updatedAt(LocalDateTime.now())
-                .build();
-
-        Restaurant restaurant = Restaurant.builder()
-                .id(5L)
-                .company(company)
-                .name("Test Restaurant")
-                .slug("test-restaurant")
-                .status(Restaurant.RestaurantStatus.ACTIVE)
-                .createdBy(User.builder().id(10L).email("owner@example.com").build())
-                .createdAt(LocalDateTime.now())
-                .updatedAt(LocalDateTime.now())
-                .build();
-
-        Restaurant pendingRestaurant = Restaurant.builder()
-                .id(6L)
-                .company(company)
-                .name("Pending Restaurant")
-                .slug("pending-restaurant")
-                .status(Restaurant.RestaurantStatus.PENDING_APPROVAL)
-                .createdBy(User.builder().id(10L).email("owner@example.com").build())
-                .createdAt(LocalDateTime.now())
-                .updatedAt(LocalDateTime.now())
-                .build();
-
-        MenuVersion pendingMenu = MenuVersion.builder()
-                .id(12L)
-                .restaurant(restaurant)
-                .language(MenuVersion.Language.TR)
-                .filePath("/tmp/menu.pdf")
-                .fileHash("hash")
-                .status(MenuVersion.PdfStatus.PENDING_APPROVAL)
-                .versionNumber(1)
-                .createdBy(User.builder().id(10L).email("owner@example.com").build())
-                .createdAt(LocalDateTime.now())
-                .updatedAt(LocalDateTime.now())
-                .build();
-
-        when(companyRepository.findAll()).thenReturn(List.of(company));
-        when(restaurantRepository.findAll()).thenReturn(List.of(restaurant, pendingRestaurant));
-        when(menuVersionRepository.findAll()).thenReturn(List.of(pendingMenu));
-        when(auditLogRepository.findAll()).thenReturn(List.of(
-                AuditLog.builder().id(1).userEmail("owner@example.com").action("LOGIN").status("SUCCESS").createdAt(LocalDateTime.now()).build()
+        when(companyRepository.countByDeletedAtIsNull()).thenReturn(1L);
+        when(restaurantRepository.countByDeletedAtIsNull()).thenReturn(2L);
+        when(restaurantRepository.countByStatusAndDeletedAtIsNull(Restaurant.RestaurantStatus.ACTIVE)).thenReturn(1L);
+        when(restaurantRepository.countByStatusAndDeletedAtIsNull(Restaurant.RestaurantStatus.PENDING_APPROVAL)).thenReturn(1L);
+        when(menuVersionRepository.countByStatusAndDeletedAtIsNull(MenuVersion.PdfStatus.PENDING_APPROVAL)).thenReturn(1L);
+        when(auditLogRepository.findAllByOrderByCreatedAtDesc(any())).thenReturn(List.of(
+                AuditLog.builder().id(1L).userEmail("owner@example.com").action("LOGIN").status("SUCCESS").createdAt(LocalDateTime.now()).build()
         ));
-        when(analyticsEventRepository.findAll()).thenReturn(List.of(
-                AnalyticsEvent.builder().id(1L).eventType("LANDING_VIEW").restaurantId(5L).companyId(1L).createdAt(LocalDateTime.now()).build(),
-                AnalyticsEvent.builder().id(2L).eventType("MENU_OPEN").restaurantId(5L).companyId(1L).createdAt(LocalDateTime.now()).build(),
-                AnalyticsEvent.builder().id(3L).eventType("MENU_OPEN").restaurantId(5L).companyId(1L).createdAt(LocalDateTime.now()).build()
-        ));
+        when(analyticsEventRepository.countEventsBetween(eq("LANDING_VIEW"), any(), any())).thenReturn(1L);
+        when(analyticsEventRepository.countEventsBetween(eq("MENU_OPEN"), any(), any())).thenReturn(2L);
+        when(analyticsEventRepository.countDistinctVisitsBetween(eq("LANDING_VIEW"), any(), any())).thenReturn(1L);
+        when(analyticsEventRepository.countConvertedVisitsBetween(any(), any())).thenReturn(1L);
+        AnalyticsEventRepository.RestaurantEventCount top = org.mockito.Mockito.mock(
+                AnalyticsEventRepository.RestaurantEventCount.class);
+        when(top.getRestaurantId()).thenReturn(5L);
+        when(top.getRestaurantName()).thenReturn("Test Restaurant");
+        when(top.getEventCount()).thenReturn(1L);
+        when(analyticsEventRepository.findTopRestaurantsBetween(any(), any(), any())).thenReturn(List.of(top));
 
         DashboardSummaryResponse summary = adminService.getDashboardSummary();
 
@@ -119,6 +81,20 @@ class AdminServiceTest {
         assertEquals(1, summary.getPendingMenus());
         assertEquals(1, summary.getTodayLandingViews());
         assertEquals(2, summary.getTodayMenuOpens());
+        assertEquals(100.0, summary.getTodayMenuOpenRate());
         assertEquals(1, summary.getAuditLogs().size());
+        verify(companyRepository, never()).findAll();
+        verify(restaurantRepository, never()).findAll();
+        verify(restaurantRepository, never()).findById(anyLong());
+        verify(menuVersionRepository, never()).findAll();
+        verify(auditLogRepository, never()).findAll();
+        verify(analyticsEventRepository, never()).findAll();
+    }
+
+    @Test
+    void shouldClampConversionRate() {
+        assertEquals(100.0, AdminService.conversionRate(5, 12));
+        assertEquals(25.0, AdminService.conversionRate(20, 5));
+        assertEquals(0.0, AdminService.conversionRate(0, 5));
     }
 }

@@ -6,9 +6,11 @@ import com.qrmenu.auth.entity.CompanyUser;
 import com.qrmenu.auth.entity.User;
 import com.qrmenu.auth.repository.CompanyRepository;
 import com.qrmenu.auth.repository.CompanyUserRepository;
+import com.qrmenu.auth.repository.RestaurantUserRepository;
 import com.qrmenu.auth.repository.UserRepository;
 import com.qrmenu.common.enums.UserRole;
 import com.qrmenu.common.exception.BadRequestException;
+import com.qrmenu.common.exception.ForbiddenException;
 import com.qrmenu.company.dto.CompanyResponse;
 import com.qrmenu.company.dto.CreateCompanyRequest;
 import com.qrmenu.company.service.CompanyService;
@@ -33,6 +35,9 @@ class CompanyServiceTest {
 
     @Mock
     private CompanyUserRepository companyUserRepository;
+
+    @Mock
+    private RestaurantUserRepository restaurantUserRepository;
 
     @Mock
     private UserRepository userRepository;
@@ -91,6 +96,59 @@ class CompanyServiceTest {
     }
 
     @Test
+    void shouldRejectPlatformRolesWhenCompanyAdminAddsMembership() {
+        Company company = Company.builder().id(2L).name("Test Company").slug("test-company")
+                .status(Company.CompanyStatus.ACTIVE).build();
+        User target = User.builder().id(2L).email("member@example.com").isActive(true).build();
+        CompanyUser adminMembership = CompanyUser.builder()
+                .company(company).user(creator).role(UserRole.COMPANY_ADMIN).isActive(true).build();
+
+        when(companyRepository.findById(2L)).thenReturn(Optional.of(company));
+        when(userRepository.findActiveById(2L)).thenReturn(Optional.of(target));
+        when(companyUserRepository.findActiveByCompanyIdAndUserId(2L, 2L)).thenReturn(Optional.empty());
+        when(companyUserRepository.findActiveByCompanyIdAndUserId(2L, 1L))
+                .thenReturn(Optional.of(adminMembership));
+
+        assertThrows(BadRequestException.class,
+                () -> companyService.addUserToCompany(2L, 2L, UserRole.ADMIN, 1L));
+        assertThrows(BadRequestException.class,
+                () -> companyService.addUserToCompany(2L, 2L, UserRole.SUPER_ADMIN, 1L));
+
+        verify(companyUserRepository, never()).save(any());
+    }
+
+    @Test
+    void shouldStillRejectCompanyUserWhoManagesMemberships() {
+        Company company = Company.builder().id(2L).name("Test Company").slug("test-company")
+                .status(Company.CompanyStatus.ACTIVE).build();
+        User target = User.builder().id(2L).email("member@example.com").isActive(true).build();
+        CompanyUser userMembership = CompanyUser.builder()
+                .company(company).user(creator).role(UserRole.COMPANY_USER).isActive(true).build();
+
+        when(companyRepository.findById(2L)).thenReturn(Optional.of(company));
+        when(userRepository.findActiveById(2L)).thenReturn(Optional.of(target));
+        when(companyUserRepository.findActiveByCompanyIdAndUserId(2L, 2L)).thenReturn(Optional.empty());
+        when(companyUserRepository.findActiveByCompanyIdAndUserId(2L, 1L))
+                .thenReturn(Optional.of(userMembership));
+
+        assertThrows(ForbiddenException.class,
+                () -> companyService.addUserToCompany(2L, 2L, UserRole.COMPANY_USER, 1L));
+    }
+
+    @Test
+    void shouldRejectMembershipChangesForSuspendedCompany() {
+        Company company = Company.builder().id(2L).name("Suspended").slug("suspended")
+                .status(Company.CompanyStatus.SUSPENDED).build();
+
+        when(companyRepository.findById(2L)).thenReturn(Optional.of(company));
+
+        assertThrows(ForbiddenException.class,
+                () -> companyService.addUserToCompany(2L, 2L, UserRole.COMPANY_USER, 1L));
+        assertThrows(ForbiddenException.class,
+                () -> companyService.removeUserFromCompany(2L, 2L, 1L));
+    }
+
+    @Test
     void shouldRemoveUserFromCompanyWhenRequesterIsAdmin() {
         Company company = Company.builder()
                 .id(2L)
@@ -128,5 +186,6 @@ class CompanyServiceTest {
 
         assertFalse(targetMembership.getIsActive());
         verify(companyUserRepository).save(targetMembership);
+        verify(restaurantUserRepository).deactivateActiveByCompanyIdAndUserId(2L, 2L);
     }
 }

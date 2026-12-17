@@ -3,7 +3,6 @@ package com.qrmenu.menu.controller;
 import com.qrmenu.common.response.ApiResponse;
 import com.qrmenu.menu.dto.MenuVersionResponse;
 import com.qrmenu.menu.dto.RejectMenuRequest;
-import com.qrmenu.menu.dto.UploadMenuRequest;
 import com.qrmenu.menu.service.MenuService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -22,14 +21,6 @@ import java.util.List;
 public class MenuController {
 
     private final MenuService menuService;
-
-    @PostMapping
-    public ResponseEntity<ApiResponse<MenuVersionResponse>> uploadMenu(
-            @Valid @RequestBody UploadMenuRequest request,
-            Authentication authentication) {
-        Long userId = Long.parseLong(authentication.getName());
-        return ResponseEntity.ok(ApiResponse.success("Menu uploaded successfully", menuService.uploadMenu(request, userId)));
-    }
 
     @PostMapping(value = "/upload", consumes = "multipart/form-data")
     public ResponseEntity<ApiResponse<MenuVersionResponse>> uploadMenuFile(

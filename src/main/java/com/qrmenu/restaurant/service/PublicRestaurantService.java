@@ -4,7 +4,9 @@ import com.qrmenu.analytics.service.AnalyticsService;
 import com.qrmenu.auth.entity.MenuVersion;
 import com.qrmenu.auth.entity.Restaurant;
 import com.qrmenu.auth.entity.SlugHistory;
+import com.qrmenu.auth.entity.RestaurantSlug;
 import com.qrmenu.auth.repository.SlugHistoryRepository;
+import com.qrmenu.auth.repository.RestaurantSlugRepository;
 import com.qrmenu.common.exception.BadRequestException;
 import com.qrmenu.menu.repository.MenuVersionRepository;
 import com.qrmenu.common.exception.ResourceNotFoundException;
@@ -33,15 +35,14 @@ public class PublicRestaurantService {
     private final MenuVersionRepository menuVersionRepository;
     private final AnalyticsService analyticsService;
     private final SlugHistoryRepository slugHistoryRepository;
+    private final RestaurantSlugRepository restaurantSlugRepository;
     private final StoragePathValidator storagePathValidator;
 
     public PublicRestaurantResponse getPublicRestaurantInfo(String slug, String visitId, String ipAddress, String userAgent) {
         SlugResolution resolution = resolveSlug(slug);
         Restaurant restaurant = resolution.restaurant();
 
-        if (restaurant.getStatus() != Restaurant.RestaurantStatus.ACTIVE) {
-            throw new ResourceNotFoundException("Restaurant not found");
-        }
+        requirePubliclyAvailable(restaurant);
 
         List<String> languages = menuVersionRepository.findLiveLanguagesByRestaurantId(restaurant.getId());
         languages = languages == null ? List.of() : languages.stream()
@@ -53,6 +54,11 @@ public class PublicRestaurantService {
             openUrls.put(language, buildOpenUrl(restaurant.getSlug(), language));
         }
 
+        String logoUrl = null;
+        if (restaurant.getLogoPath() != null && !restaurant.getLogoPath().isBlank()) {
+            storagePathValidator.resolveLogo(restaurant.getLogoPath(), restaurant.getId());
+            logoUrl = "/api/public/menus/" + restaurant.getSlug() + "/logo";
+        }
         analyticsService.recordLandingView(restaurant, visitId, ipAddress, userAgent);
 
         return PublicRestaurantResponse.builder()
@@ -61,7 +67,7 @@ public class PublicRestaurantService {
                 .slug(restaurant.getSlug())
                 .address(restaurant.getAddress())
                 .phone(restaurant.getPhone())
-                .logoPath(restaurant.getLogoPath() == null ? null : "/api/public/menus/" + restaurant.getSlug() + "/logo")
+                .logoUrl(logoUrl)
                 .openUrls(openUrls)
                 .openUrl(languages.isEmpty() ? null : openUrls.get(languages.get(0)))
                 .redirectUrl(resolution.legacy() ? "/api/public/menus/" + restaurant.getSlug() : null)
@@ -73,16 +79,19 @@ public class PublicRestaurantService {
     public PublicMenuOpenResponse openMenu(String slug, String language, String visitId, String ipAddress, String userAgent) {
         Restaurant restaurant = resolveSlug(slug).restaurant();
 
-        if (restaurant.getStatus() != Restaurant.RestaurantStatus.ACTIVE) {
-            throw new ResourceNotFoundException("Restaurant not found");
-        }
+        requirePubliclyAvailable(restaurant);
 
         String lang = language == null || language.isBlank()
             ? "tr"
             : language.trim().toLowerCase(Locale.ROOT);
         MenuVersion.Language requestedLanguage = parseLanguage(lang);
-        menuVersionRepository.findLiveByRestaurantAndLanguage(restaurant, requestedLanguage)
+        MenuVersion liveMenu = menuVersionRepository.findLiveByRestaurantAndLanguage(restaurant, requestedLanguage)
             .orElseThrow(() -> new ResourceNotFoundException("No live menu found for the requested language"));
+        Path pdfPath = storagePathValidator.resolveMenu(
+                liveMenu.getFilePath(), restaurant.getId(), liveMenu.getLanguage().name());
+        if (!java.nio.file.Files.isRegularFile(pdfPath)) {
+            throw new ResourceNotFoundException("Live menu file not found");
+        }
 
         analyticsService.recordMenuOpen(restaurant, requestedLanguage, visitId, ipAddress, userAgent);
 
@@ -98,9 +107,7 @@ public class PublicRestaurantService {
 
     public Path getLivePdfPath(String slug, String language, String visitId, String ipAddress, String userAgent) {
         Restaurant restaurant = resolveSlug(slug).restaurant();
-        if (restaurant.getStatus() != Restaurant.RestaurantStatus.ACTIVE) {
-            throw new ResourceNotFoundException("Restaurant not found");
-        }
+        requirePubliclyAvailable(restaurant);
 
         String lang = language == null || language.isBlank()
                 ? "tr"
@@ -108,7 +115,8 @@ public class PublicRestaurantService {
         MenuVersion.Language requestedLanguage = parseLanguage(lang);
         MenuVersion liveMenu = menuVersionRepository.findLiveByRestaurantAndLanguage(restaurant, requestedLanguage)
                 .orElseThrow(() -> new ResourceNotFoundException("No live menu found for the requested language"));
-        Path pdfPath = storagePathValidator.resolve(liveMenu.getFilePath());
+        Path pdfPath = storagePathValidator.resolveMenu(
+                liveMenu.getFilePath(), restaurant.getId(), liveMenu.getLanguage().name());
         if (!java.nio.file.Files.isRegularFile(pdfPath)) {
             throw new ResourceNotFoundException("Live menu file not found");
         }
@@ -118,10 +126,11 @@ public class PublicRestaurantService {
 
     public Path getLogoPath(String slug) {
         Restaurant restaurant = resolveSlug(slug).restaurant();
-        if (restaurant.getStatus() != Restaurant.RestaurantStatus.ACTIVE || restaurant.getLogoPath() == null) {
+        requirePubliclyAvailable(restaurant);
+        if (restaurant.getLogoPath() == null) {
             throw new ResourceNotFoundException("Restaurant logo not found");
         }
-        Path logoPath = storagePathValidator.resolve(restaurant.getLogoPath());
+        Path logoPath = storagePathValidator.resolveLogo(restaurant.getLogoPath(), restaurant.getId());
         if (!java.nio.file.Files.isRegularFile(logoPath)) {
             throw new ResourceNotFoundException("Restaurant logo not found");
         }
@@ -132,16 +141,28 @@ public class PublicRestaurantService {
         return "/api/public/menus/" + slug + "/pdf?lang=" + language;
     }
 
+    private void requirePubliclyAvailable(Restaurant restaurant) {
+        if (restaurant.getStatus() != Restaurant.RestaurantStatus.ACTIVE
+                || restaurant.getDeletedAt() != null
+                || restaurant.getCompany() == null
+                || !restaurant.getCompany().isActive()) {
+            throw new ResourceNotFoundException("Restaurant not found");
+        }
+    }
+
     private SlugResolution resolveSlug(String slug) {
-        return restaurantRepository.findBySlugIgnoreCase(slug)
-                .map(restaurant -> new SlugResolution(restaurant, false))
-                .orElseGet(() -> slugHistoryRepository.findFirstByOldSlugIgnoreCaseOrderByCreatedAtDesc(slug)
-                        .map(SlugHistory::getRestaurant)
-                        .map(restaurant -> new SlugResolution(restaurant, true))
-                        .orElseThrow(() -> new ResourceNotFoundException("Restaurant not found")));
+        RestaurantSlug registered = restaurantSlugRepository.findPublicBySlugIgnoreCase(slug)
+                .orElseThrow(() -> new ResourceNotFoundException("Restaurant not found"));
+        Restaurant restaurant = registered.getRestaurant();
+        requirePubliclyAvailable(restaurant);
+        return new SlugResolution(restaurant, registered.getState() == RestaurantSlug.State.HISTORICAL);
     }
 
     private record SlugResolution(Restaurant restaurant, boolean legacy) {
+    }
+
+    public String getCanonicalSlug(String slug) {
+        return resolveSlug(slug).restaurant().getSlug();
     }
 
     private MenuVersion.Language parseLanguage(String language) {

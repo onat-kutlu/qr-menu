@@ -1,6 +1,7 @@
 package com.qrmenu.admin.dto;
 
 import com.qrmenu.common.enums.UserRole;
+import com.qrmenu.common.validation.CompanyMembershipRole;
 import jakarta.validation.constraints.NotNull;
 import lombok.Data;
 
@@ -10,5 +11,6 @@ public class UpdateUserRoleRequest {
     private Long companyId;
 
     @NotNull
+    @CompanyMembershipRole
     private UserRole role;
 }

@@ -1,30 +1,22 @@
-# Modül 12 Test Cases — Logging, Backup ve Deploy
+# Modül 12 — Logging, Backup ve Deploy
 
-## 1. Uygulama Başlatma
-- `docker compose up -d --build` tek komutla uygulamayı başlatır.
-- PostgreSQL, Redis, backend ve nginx servisleri çalışır durumda olur.
-- `http://localhost:8080/actuator/health` çağrısı `UP` dönmelidir.
+## Executed
 
-## 2. Log Üretimi
-- `storage/logs/app.log` dosyası oluşturulur.
-- `storage/logs/error.log` dosyası oluşturulur.
-- `storage/logs/audit.log` dosyası oluşturulur.
-- Log rotasyonu sonrası dosya isimleri `app-YYYY-MM-DD.i.log.gz` formatında oluşur.
+- `scripts/quality-gates.sh`: passed; Java 21, backend, frontend, build.
+- `docker compose config --quiet`: passed.
+- Shell syntax for backup/restore/preflight/E2E/quality scripts: passed.
+- Audit transition/redaction and storage ownership tests: passed.
 
-## 3. Backup Akışı
-- `bash scripts/backup-db.sh` komutu başarılı şekilde çalışır.
-- `/storage/backups/postgres` altında `.sql.gz` dosyası oluşur.
-- Yedekleme sonrası eski dosyalar `BACKUP_RETENTION_DAYS` değeri ile temizlenir.
+## Operational contract
 
-## 4. Restore Akışı
-- `bash scripts/restore-db.sh <backup-file>` komutu veritabanını restore eder.
-- Restore edilen yedekler `postgres` sunucusuna uygulanır.
+```bash
+bash scripts/backup-db.sh
+bash scripts/restore-db.sh <path-to.sql.gz>
+SPRING_PROFILE=mvp scripts/preflight.sh
+```
 
-## 5. Deployment
-- GitHub Actions workflow tetiklendiğinde SSH üzerinden deploy yapılır.
-- Deploy betiği `.env` ve Docker Compose dosyalarını günceller.
-- `docker compose up -d --build` çalışır hale gelir.
+Logs/menus/logos/backups persist under `storage/` bind mounts. Logo storage is host-mounted. Deploy workflow contains backup, preflight, health/smoke and rollback; DB rollback is not automatic.
 
-## 6. Health Kontrolü
-- `http://localhost/health` Nginx healtcheck metni döndürür.
-- Backend üzerinde rate limit ve reverse proxy akışı düzgün çalışmalıdır.
+## Not executed
+
+Docker stack, E2E, VPS deploy/rollback and real TLS smoke were **SKIPPED/not executed** because Docker daemon was unavailable. Temporary IP/HTTP does not satisfy production TLS. See [../backup-and-deploy.md](../backup-and-deploy.md).

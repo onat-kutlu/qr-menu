@@ -1,28 +1,20 @@
 # Public Landing Faz 4 Testi
 
-## Backend
+## Executed
 
-```bash
-mvn test
-```
+- Backend: 170 reports, 0 failures/errors, 2 Docker-skipped.
+- Frontend: 14 files / 34 tests passed.
+- Type/lint/build: passed.
+- Compose config/shell syntax: passed.
 
-## Frontend
+## Not executed
 
-```bash
-cd frontend
-npm run test -- --run
-npm run build
-npm run lint
-```
+`npm run test:e2e` returned **SKIPPED (not passed)** because Docker daemon unavailable. Therefore no claim for:
 
-## Uçtan uca
+- Container runtime/health.
+- Real browser mobile layout.
+- QR→landing→PDF end to end.
+- Nginx concurrency/bandwidth.
+- VPS/production TLS smoke.
 
-```text
-QR URL → landing → LIVE dil → PDF aynı sekme → MENU_OPEN
-```
-
-Kabul:
-
-- Mobile viewportlerde overflow yok.
-- Loading/error/empty state’leri çalışıyor.
-- PDF response inline ve güvenli.
+See [../../quality-gates.md](../../quality-gates.md).

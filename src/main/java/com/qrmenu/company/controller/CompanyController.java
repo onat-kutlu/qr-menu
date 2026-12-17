@@ -2,6 +2,7 @@ package com.qrmenu.company.controller;
 
 import com.qrmenu.common.enums.UserRole;
 import com.qrmenu.common.response.ApiResponse;
+import com.qrmenu.common.validation.CompanyMembershipRole;
 import com.qrmenu.company.dto.CompanyResponse;
 import com.qrmenu.company.dto.CreateCompanyRequest;
 import com.qrmenu.company.dto.CreateCompanyUserRequest;
@@ -12,6 +13,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
@@ -19,6 +21,7 @@ import java.util.List;
 @RestController
 @RequestMapping("/api/companies")
 @RequiredArgsConstructor
+@Validated
 public class CompanyController {
 
     private final CompanyService companyService;
@@ -50,7 +53,7 @@ public class CompanyController {
     public ResponseEntity<ApiResponse<Void>> addUserToCompany(
             @PathVariable Long companyId,
             @PathVariable Long userId,
-            @RequestParam UserRole role,
+            @RequestParam @CompanyMembershipRole UserRole role,
             Authentication authentication) {
         Long currentUserId = Long.parseLong(authentication.getName());
         companyService.addUserToCompany(companyId, userId, role, currentUserId);
@@ -62,6 +65,15 @@ public class CompanyController {
             @PathVariable Long companyId, Authentication authentication) {
         return ResponseEntity.ok(ApiResponse.success("Company users retrieved",
                 companyService.getUsersByCompany(companyId, Long.parseLong(authentication.getName()))));
+    }
+
+    @DeleteMapping("/{companyId}/users/{userId}")
+    public ResponseEntity<ApiResponse<Void>> removeUserFromCompany(
+            @PathVariable Long companyId,
+            @PathVariable Long userId,
+            Authentication authentication) {
+        companyService.removeUserFromCompany(companyId, userId, Long.parseLong(authentication.getName()));
+        return ResponseEntity.ok(ApiResponse.success("User removed from company"));
     }
 
     @PostMapping("/{companyId}/users")

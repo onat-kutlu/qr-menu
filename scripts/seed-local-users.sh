@@ -20,5 +20,6 @@ echo "Local accounts:"
 echo "  SUPER_ADMIN@xyz.com / SUPER_ADMIN"
 echo "  ADMIN@xyz.com / ADMIN"
 echo "  COMPANY_ADMIN@xyz.com / COMPANY_ADMIN"
+echo "  COMPANY_USER@xyz.com / COMPANY_USER"
 echo
 echo "These credentials are for local testing only."

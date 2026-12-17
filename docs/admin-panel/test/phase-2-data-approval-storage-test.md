@@ -1,43 +1,28 @@
-# Faz 2 Test Dokümanı — Veri Modeli, Approval ve Storage
+# Faz 2 Testi — Veri Modeli, Approval ve Storage
 
-## Amaç
+## Automated
 
-Approval geçmişi, restoran kullanıcı izinleri, PDF rejection kategorisi, slug history ve migration/schema uyumunu doğrulamak.
+Current Java suite covers:
 
-## Otomatik testler
+- Flyway static/mapping/integrity migrations V001–V014.
+- Restaurant approval state transitions.
+- PDF pending→approved/rejected and approved→live/archive.
+- Same-period quota refund; UTC month rollover.
+- SHA-256 duplicate detection; version and one-live constraints.
+- PDF size/page/corruption/encryption validation.
+- Multipart-only controllers, opaque upload responses and storage path validation.
+- Logo image type/signature/size validation and owned path cleanup.
 
-```bash
-mvn test
-```
+## Manual when Docker is available
 
-Kontroller:
+1. Start isolated stack.
+2. Multipart PDF upload and verify pending status/usage increment.
+3. Reject it; verify same-period usage refund.
+4. Upload logo by multipart; restart/recreate backend and verify `/api/public/menus/{slug}/logo`.
+5. Verify API responses never contain physical paths.
 
-- RestaurantUser entity/repository mapping.
-- RestaurantApprovalRequest reviewer/status/reason alanları.
-- PdfRejectionReason category/description kaydı.
-- SlugHistory eski slug çözümlemesi.
-- Aynı restaurant + language için tek LIVE menu.
-- PDF upload limitinin 10 MB olması.
-- Flyway migrations ile JPA schema validation uyumu.
+## Result
 
-## Manuel test
-
-1. Yeni restoran oluşturun; approval kaydı oluştuğunu kontrol edin.
-2. Restoranı approve/reject edin; reviewer ve reason alanlarını kontrol edin.
-3. PDF’i category + reason ile reject edin.
-4. Slug değişikliği isteği oluşturup approve edin.
-5. Eski slug ile public endpoint çağırın; canonical slug bilgisi bekleyin.
-6. 10 MB üzeri PDF yükleyin; 400 bekleyin.
-7. Yetkisiz company user ile restoran menüsüne erişmeyi deneyin.
-
-## Kabul kriterleri
-
-- [x] Approval entity/repository mevcut.
-- [x] Restaurant permission modeli mevcut.
-- [x] Categorized PDF rejection mevcut.
-- [x] Slug history çözümlemesi mevcut.
-- [x] Schema alignment migrations mevcut.
-- [x] Storage root path traversal kontrolü mevcut.
-- [x] PDFBox parser, page count, encryption, corruption ve SHA-256 doğrulaması mevcut.
-- [x] Gerçek multipart PDF upload akışı mevcut.
-- [ ] R2/Object Storage adapter abstraction sonraki PreProd kapsamıdır.
+- [x] Unit/static/service evidence.
+- [ ] Two PostgreSQL Testcontainers tests and runtime upload/logo persistence; skipped due unavailable Docker daemon.
+- [ ] External object storage: future scope, not an MVP failure.

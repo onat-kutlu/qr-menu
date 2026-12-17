@@ -1,45 +1,28 @@
 # Public Landing — Faz 4: Kalite ve Kabul
 
-## Backend
+## Automated non-Docker acceptance
 
 ```bash
-mvn test
+bash scripts/quality-gates.sh
 ```
 
-Kontroller:
+Passed on 2026-12-16:
 
-- Public metadata.
-- LIVE language.
-- PDF stream headers.
-- `MENU_OPEN` analytics.
-- Path safety.
-- Legacy slug.
+- Backend 170 reported: 0 failures/errors, 2 Docker-skipped, 168 executed.
+- Frontend 14 files / 34 tests.
+- Type/lint and production build.
 
-## Frontend
+This includes public service/controller/component, storage, analytics and authorization tests.
+
+## Browser/Compose acceptance
 
 ```bash
 cd frontend
-npm run test -- --run
-npm run build
-npm run lint
+npm run test:e2e
 ```
 
-## Mobile viewportler
+Current result: **SKIPPED (not passed)** — daemon unavailable. The seven authored Playwright scenarios include public mobile, QR/PDF, canonical aliases, dedupe/approval/publish and session behavior; none is claimed executed in this evidence window.
 
-- 320x568
-- 375x667
-- 390x844
-- 430x932
-- 768x1024
+## Production gate
 
-## Uçtan uca
-
-```text
-QR → landing → restaurant metadata → LIVE language → inline PDF → MENU_OPEN
-```
-
-## Kabul
-
-- Public landing mobile viewportlerde taşmıyor.
-- PDF aynı sekmede browser viewer’da açılıyor.
-- Pasif/menüsüz restaurant state’leri anlaşılır.
+Temporary IP/HTTP supports only explicit MVP testing. Preprod/prod require DNS, valid TLS cert/key, HTTPS redirect/HSTS and deployment smoke.

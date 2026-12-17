@@ -1,113 +1,38 @@
 # Admin Paneli — Faz 3: Admin Backend API
 
-## Amaç
+## Platform API
 
-Frontend’in kullanacağı güvenli, sayfalı ve filtrelenebilir admin REST API’lerini oluşturmak.
+- `GET /api/admin/dashboard`
+- `/api/admin/companies`: liste/detay/create/status/deactivate
+- `/api/admin/users`: liste/detay/create/deactivate/rol
+- `/api/admin/restaurants`: liste/detay/status+kota; `/approvals` approve/reject
+- `/api/admin/pdf-approvals`: liste, preview, approve, reject
+- `/api/admin/slug-change-requests`: liste, approve
+- `/api/admin/audit-logs`: filtreli pagination
 
-## Endpoint grupları
+## Company API
 
-### Dashboard
+- `/api/companies` membership görünürlüğü; create yalnız `SUPER_ADMIN`.
+- `/api/companies/{companyId}/users`: membership okuma; company admin kullanıcı oluşturma.
+- `/api/companies/{companyId}/restaurant-users`: assignment/list/permission/update/deactivate.
+- `/api/restaurants`: company admin create; authenticated scoped read/QR/logo/slug request.
+- `/api/menus`: multipart upload, scoped read, platform approve/reject, platform/company-admin publish.
 
-```text
-GET /api/admin/dashboard
-```
+## Response contract
 
-### Şirketler
+Tüm başarı cevapları `ApiResponse`; public/protected hata kodları standarttır. Listeler `items/page/size/totalElements/totalPages/first/last`; size backend'de 100'e kısılır. Sort whitelist: `name`, `slug`, `createdAt`, `updatedAt`, `status`, `email`.
 
-```text
-GET   /api/admin/companies
-GET   /api/admin/companies/{id}
-PUT   /api/admin/companies/{id}
-PATCH /api/admin/companies/{id}/status
-DELETE /api/admin/companies/{id}
-```
+## Authority matrix
 
-### Kullanıcılar
+- `ADMIN`: platform list/read + company status/restaurant status-quota/restaurant-PDF-slug approvals + publish.
+- `SUPER_ADMIN`: ADMIN yetkileri + company/user create, deactivate, company membership role.
+- `COMPANY_ADMIN`: kendi şirketindeki create/read/upload/assignment/publish işlemleri.
+- `ADMIN`/`SUPER_ADMIN`: restaurant assignment API'sini platform bypass üzerinden yönetebilir; bu deneme company user create endpointinin member-only `COMPANY_ADMIN` guard'ından ayrıdır.
+- `COMPANY_USER`: yalnız restaurant assignment izinleri; platform onayı yok.
 
-```text
-GET   /api/admin/users
-GET   /api/admin/users/{id}
-POST  /api/admin/users
-PUT   /api/admin/users/{id}
-PATCH /api/admin/users/{id}/role
-PATCH /api/admin/users/{id}/status
-DELETE /api/admin/users/{id}
-```
+## Evidence / kabul
 
-### Restoranlar ve approval
-
-```text
-GET   /api/admin/restaurants
-GET   /api/admin/restaurants/{id}
-GET   /api/admin/restaurant-approvals
-PATCH /api/admin/restaurants/{id}/status
-PATCH /api/admin/restaurants/{id}/quota
-```
-
-### PDF approval
-
-```text
-GET  /api/admin/pdf-approvals
-GET  /api/admin/pdf-approvals/{id}
-POST /api/admin/pdf-approvals/{id}/approve
-POST /api/admin/pdf-approvals/{id}/reject
-```
-
-### Slug ve audit
-
-```text
-GET  /api/admin/slug-change-requests
-POST /api/admin/slug-change-requests/{id}/approve
-POST /api/admin/slug-change-requests/{id}/reject
-GET  /api/admin/audit-logs
-GET  /api/admin/audit-logs/{id}
-```
-
-## Liste sözleşmesi
-
-Her liste endpointi `page`, `size`, `totalElements`, `totalPages`, `items` döndürür. `size` üst sınırı backend’de 100 ile sınırlandırılır. Sort alanları whitelist ile kontrol edilir.
-
-## Audit sözleşmesi
-
-Her mutation:
-
-- actor user id/email
-- action
-- entity type/id
-- status
-- old values
-- new values
-- reason
-- timestamp
-
-bilgilerini kaydeder.
-
-## Performans
-
-- `findAll()` ile tüm tabloları belleğe alma kaldırılır.
-- Analytics dashboard DB aggregation kullanır.
-- Top restaurant sorgusu N+1 üretmez.
-- Filtre alanları index ve repository query ile desteklenir.
-
-## Testler
-
-- Controller 401/403/400 testleri.
-- Pagination/filter/sort testleri.
-- CRUD ve soft-delete testleri.
-- Approval state testleri.
-- Audit mutation testleri.
-- MockMvc API contract testleri.
-
-## Manuel doğrulama
-
-```bash
-curl -H "Authorization: Bearer $TOKEN" \
-  'http://localhost/api/admin/companies?page=0&size=20&sort=name,asc'
-```
-
-## Kabul kriterleri
-
-- [ ] Tüm frontend read/write ihtiyaçları endpoint olarak karşılanıyor.
-- [ ] Hiçbir endpoint tenant scope’u atlamıyor.
-- [ ] Liste endpointleri sınırsız veri döndürmüyor.
-- [ ] Her mutation auditleniyor.
+- 48 authorization matrix test case'i dahil backend suite geçti.
+- `PageResponse` ve mutation/audit/service testleri geçti.
+- `PUT` ve `PATCH` assignment güncellemesi, `DELETE` ise deactivate semantiğidir.
+- Gerçek HTTP/Docker smoke bu aşamada çalıştırılmadı; açılışta `SKIPPED (not passed)` olmalıdır.

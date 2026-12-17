@@ -14,17 +14,21 @@ import com.qrmenu.common.exception.ResourceNotFoundException;
 import com.qrmenu.auth.entity.SlugChangeRequest;
 import com.qrmenu.auth.entity.RestaurantApprovalRequest;
 import com.qrmenu.auth.entity.SlugHistory;
+import com.qrmenu.auth.entity.RestaurantSlug;
+import com.qrmenu.auth.entity.MenuUploadLimit;
 import com.qrmenu.auth.repository.RestaurantApprovalRequestRepository;
 import com.qrmenu.auth.repository.SlugHistoryRepository;
 import com.qrmenu.auth.repository.RestaurantUserRepository;
+import com.qrmenu.auth.repository.RestaurantSlugRepository;
+import com.qrmenu.menu.repository.MenuUploadLimitRepository;
 import com.qrmenu.restaurant.dto.CreateRestaurantRequest;
 import com.qrmenu.restaurant.dto.QrCodeResponse;
 import com.qrmenu.restaurant.dto.RequestSlugChangeRequest;
 import com.qrmenu.restaurant.dto.RestaurantResponse;
+import com.qrmenu.restaurant.dto.RestaurantApprovalResponse;
 import com.qrmenu.restaurant.dto.SlugChangeRequestResponse;
 import com.qrmenu.restaurant.repository.RestaurantRepository;
 import com.qrmenu.restaurant.repository.SlugChangeRequestRepository;
-import com.qrmenu.storage.service.StoragePathValidator;
 import com.qrmenu.storage.service.LocalFileStorageService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -39,10 +43,12 @@ import com.google.zxing.qrcode.QRCodeWriter;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
+import java.time.LocalDate;
+import java.time.ZoneOffset;
 import java.util.Base64;
+import java.util.Map;
 import java.util.List;
 import java.util.Optional;
 import org.springframework.web.multipart.MultipartFile;
@@ -62,16 +68,18 @@ public class RestaurantService {
     private final RestaurantAccessValidator restaurantAccessValidator;
     private final RestaurantApprovalRequestRepository restaurantApprovalRequestRepository;
     private final SlugHistoryRepository slugHistoryRepository;
-    private final StoragePathValidator storagePathValidator;
     private final RestaurantUserRepository restaurantUserRepository;
     private final LocalFileStorageService localFileStorageService;
+    private final RestaurantSlugRepository restaurantSlugRepository;
+    private final MenuUploadLimitRepository menuUploadLimitRepository;
 
     public RestaurantResponse createRestaurant(CreateRestaurantRequest request, Long currentUserId) {
         Company company = companyRepository.findById(request.getCompanyId())
                 .orElseThrow(() -> new ResourceNotFoundException("Company not found"));
 
         Optional<CompanyUser> companyUser = companyUserRepository.findActiveByCompanyIdAndUserId(company.getId(), currentUserId);
-        if (companyUser.isEmpty() || !companyUser.get().getRole().isCompanyAdmin() && !companyUser.get().getRole().isAdmin()) {
+        if (companyUser.isEmpty() || !companyUser.get().isActive()
+                || companyUser.get().getRole() == null || !companyUser.get().getRole().isCompanyAdmin()) {
             throw new ForbiddenException("Only company admins can create restaurants");
         }
 
@@ -98,13 +106,27 @@ public class RestaurantService {
                 .build();
 
         Restaurant saved = restaurantRepository.save(restaurant);
+        restaurantSlugRepository.saveAndFlush(RestaurantSlug.builder()
+                .restaurant(saved)
+                .slug(saved.getSlug())
+                .state(RestaurantSlug.State.CURRENT)
+                .build());
+        menuUploadLimitRepository.saveAndFlush(MenuUploadLimit.builder()
+                .restaurant(saved)
+                .monthlyQuota(20)
+                .uploadsUsedThisMonth(0)
+                .periodStart(LocalDate.now(ZoneOffset.UTC).withDayOfMonth(1))
+                .build());
         restaurantApprovalRequestRepository.save(RestaurantApprovalRequest.builder()
             .restaurant(saved)
             .company(company)
             .requestedBy(creator)
             .status(RestaurantApprovalRequest.ApprovalStatus.PENDING)
             .build());
-        auditService.log(currentUserId, creator.getEmail(), "CREATE_RESTAURANT", "Created restaurant " + saved.getName(), "Restaurant", saved.getId(), null, null);
+        auditService.logTransition(currentUserId, creator.getEmail(), "CREATE_RESTAURANT",
+                "Created restaurant " + saved.getName(), "Restaurant", saved.getId(), null,
+                Map.of("status", saved.getStatus(), "companyId", saved.getCompany().getId(),
+                        "name", saved.getName(), "slug", saved.getSlug()), Map.of(), null, null);
         return mapToResponse(saved);
     }
 
@@ -128,50 +150,31 @@ public class RestaurantService {
     public List<RestaurantResponse> getRestaurantsByCompany(Long companyId, Long currentUserId) {
         restaurantAccessValidator.requireCompanyRead(currentUserId, companyId);
         List<Restaurant> restaurants = restaurantRepository.findByCompanyId(companyId);
+        if (restaurantAccessValidator.isPlatformAdmin(currentUserId)) {
+            return restaurants.stream().map(this::mapToResponse).toList();
+        }
         if (companyUserRepository.findActiveByCompanyIdAndUserId(companyId, currentUserId)
+            .filter(CompanyUser::isActive)
             .map(membership -> membership.getRole() != null && membership.getRole().isCompanyAdmin())
             .orElse(false)) {
             return restaurants.stream().map(this::mapToResponse).toList();
         }
         java.util.Set<Long> assignedIds = restaurantUserRepository.findActiveByCompanyIdAndUserId(companyId, currentUserId).stream()
+            .filter(assignment -> assignment.hasPermission(RestaurantPermission.VIEW_RESTAURANT))
             .map(assignment -> assignment.getRestaurant().getId()).collect(java.util.stream.Collectors.toSet());
         return restaurants.stream().filter(restaurant -> assignedIds.contains(restaurant.getId()))
             .map(this::mapToResponse).toList();
     }
 
-    public RestaurantResponse approveRestaurant(Long restaurantId, Long currentUserId) {
-        User currentUser = userRepository.findActiveById(currentUserId)
-                .orElseThrow(() -> new ResourceNotFoundException("User not found"));
-        Restaurant restaurant = restaurantRepository.findById(restaurantId)
-                .orElseThrow(() -> new ResourceNotFoundException("Restaurant not found"));
-
-        if (!currentUser.getHighestRole().isAdmin()) {
-            throw new ForbiddenException("Only admins can approve restaurants");
-        }
-
-        restaurant.setStatus(Restaurant.RestaurantStatus.ACTIVE);
-        restaurant.setUpdatedAt(LocalDateTime.now());
-        restaurantApprovalRequestRepository.findFirstByRestaurantIdAndStatusOrderByCreatedAtDesc(
-                restaurantId, RestaurantApprovalRequest.ApprovalStatus.PENDING)
-            .ifPresent(request -> {
-                request.setStatus(RestaurantApprovalRequest.ApprovalStatus.APPROVED);
-                request.setReviewedBy(currentUser);
-                request.setReviewedAt(LocalDateTime.now());
-                request.setUpdatedAt(LocalDateTime.now());
-                restaurantApprovalRequestRepository.save(request);
-            });
-        auditService.log(currentUserId, currentUser.getEmail(), "APPROVE_RESTAURANT", "Approved restaurant " + restaurant.getName(), "Restaurant", restaurant.getId(), null, null);
-        return mapToResponse(restaurantRepository.save(restaurant));
-    }
-
     public SlugChangeRequestResponse requestSlugChange(Long restaurantId, RequestSlugChangeRequest request, Long currentUserId) {
-        Restaurant restaurant = restaurantRepository.findById(restaurantId)
+        Restaurant restaurant = restaurantRepository.findByIdForUpdate(restaurantId)
                 .orElseThrow(() -> new ResourceNotFoundException("Restaurant not found"));
         User requester = userRepository.findActiveById(currentUserId)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found"));
 
         Optional<CompanyUser> companyUser = companyUserRepository.findActiveByCompanyIdAndUserId(restaurant.getCompany().getId(), currentUserId);
-        if (companyUser.isEmpty() || !companyUser.get().getRole().isCompanyAdmin() && !companyUser.get().getRole().isAdmin()) {
+        if (companyUser.isEmpty() || !companyUser.get().isActive()
+                || companyUser.get().getRole() == null || !companyUser.get().getRole().isCompanyAdmin()) {
             throw new ForbiddenException("Only company admins can request slug changes");
         }
 
@@ -188,6 +191,17 @@ public class RestaurantService {
                 .build();
 
         SlugChangeRequest saved = slugChangeRequestRepository.save(slugChangeRequest);
+        restaurantSlugRepository.saveAndFlush(RestaurantSlug.builder()
+                .restaurant(restaurant)
+                .slug(saved.getRequestedSlug())
+                .state(RestaurantSlug.State.RESERVED)
+                .slugChangeRequest(saved)
+                .build());
+        auditService.logTransition(currentUserId, requester.getEmail(), "REQUEST_SLUG_CHANGE",
+                "Requested restaurant slug change", "SlugChangeRequest", saved.getId(),
+                Map.of("status", "unrequested"), Map.of("status", "PENDING",
+                        "restaurantId", restaurant.getId(), "currentSlug", restaurant.getSlug(),
+                        "requestedSlug", request.getRequestedSlug()), Map.of(), null, null);
         return SlugChangeRequestResponse.builder()
                 .id(saved.getId())
                 .restaurantId(restaurant.getId())
@@ -200,7 +214,7 @@ public class RestaurantService {
             public SlugChangeRequestResponse approveSlugChange(Long requestId, Long currentUserId) {
             User reviewer = userRepository.findActiveById(currentUserId)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found"));
-            SlugChangeRequest request = slugChangeRequestRepository.findById(requestId)
+            SlugChangeRequest request = slugChangeRequestRepository.findByIdForUpdate(requestId)
                 .orElseThrow(() -> new ResourceNotFoundException("Slug change request not found"));
             if (!reviewer.getHighestRole().isAdmin()) {
                 throw new ForbiddenException("Only platform admins can approve slug changes");
@@ -209,8 +223,29 @@ public class RestaurantService {
                 throw new BadRequestException("Slug change request has already been reviewed");
             }
 
-            Restaurant restaurant = request.getRestaurant();
+            Restaurant restaurant = restaurantRepository.findByIdForUpdate(request.getRestaurant().getId())
+                .orElseThrow(() -> new ResourceNotFoundException("Restaurant not found"));
+            if (!restaurant.getSlug().equals(request.getCurrentSlug())) {
+                throw new BadRequestException("Restaurant slug changed since this request was created");
+            }
+            RestaurantSlug reservedSlug = restaurantSlugRepository.findReservedByRequestIdForUpdate(requestId)
+                .orElseThrow(() -> new BadRequestException("Requested slug reservation is missing"));
+            RestaurantSlug currentSlug = restaurantSlugRepository.findCurrentByRestaurantIdForUpdate(restaurant.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("Current slug reservation is missing"));
             String oldSlug = restaurant.getSlug();
+            if (reservedSlug.getState() != RestaurantSlug.State.RESERVED
+                    || !reservedSlug.getSlug().equals(request.getRequestedSlug())) {
+                throw new BadRequestException("Requested slug reservation is invalid");
+            }
+
+            currentSlug.setState(RestaurantSlug.State.HISTORICAL);
+            currentSlug.setUpdatedAt(LocalDateTime.now());
+            restaurantSlugRepository.saveAndFlush(currentSlug);
+            reservedSlug.setState(RestaurantSlug.State.CURRENT);
+            reservedSlug.setSlugChangeRequest(null);
+            reservedSlug.setUpdatedAt(LocalDateTime.now());
+            restaurantSlugRepository.save(reservedSlug);
+
             restaurant.setSlug(request.getRequestedSlug());
             restaurant.setUpdatedAt(LocalDateTime.now());
             request.setStatus(SlugChangeRequest.ApprovalStatus.APPROVED);
@@ -219,12 +254,19 @@ public class RestaurantService {
             request.setUpdatedAt(LocalDateTime.now());
             restaurantRepository.save(restaurant);
             slugChangeRequestRepository.save(request);
+            slugHistoryRepository.findByRestaurantIdAndIsCurrentTrue(restaurant.getId())
+                .forEach(history -> history.setIsCurrent(false));
             slugHistoryRepository.save(SlugHistory.builder()
                 .restaurant(restaurant)
                 .oldSlug(oldSlug)
                 .newSlug(restaurant.getSlug())
                 .isCurrent(true)
                 .build());
+            auditService.logTransition(currentUserId, reviewer.getEmail(), "APPROVE_SLUG_CHANGE",
+                    "Approved restaurant slug change", "SlugChangeRequest", request.getId(),
+                    Map.of("status", "PENDING", "slug", oldSlug),
+                    Map.of("status", "APPROVED", "slug", request.getRequestedSlug()),
+                    Map.of("restaurantId", restaurant.getId()), null, null);
 
             return SlugChangeRequestResponse.builder()
                 .id(request.getId())
@@ -235,33 +277,35 @@ public class RestaurantService {
                 .build();
             }
 
-    public RestaurantResponse uploadLogo(Long restaurantId, String logoPath, Long currentUserId) {
-        Restaurant restaurant = restaurantRepository.findById(restaurantId)
-                .orElseThrow(() -> new ResourceNotFoundException("Restaurant not found"));
-
-        Optional<CompanyUser> companyUser = companyUserRepository.findActiveByCompanyIdAndUserId(restaurant.getCompany().getId(), currentUserId);
-        if (companyUser.isEmpty() || !companyUser.get().getRole().isCompanyAdmin() && !companyUser.get().getRole().isAdmin()) {
-            throw new ForbiddenException("Only company admins can upload logos");
-        }
-
-        validateLogoPath(logoPath);
-        restaurant.setLogoPath(logoPath);
-        restaurant.setUpdatedAt(LocalDateTime.now());
-        Restaurant saved = restaurantRepository.save(restaurant);
-        return mapToResponse(saved);
-    }
-
     public RestaurantResponse uploadLogo(Long restaurantId, MultipartFile logo, Long currentUserId) {
         Restaurant restaurant = restaurantRepository.findById(restaurantId)
                 .orElseThrow(() -> new ResourceNotFoundException("Restaurant not found"));
         Optional<CompanyUser> companyUser = companyUserRepository.findActiveByCompanyIdAndUserId(restaurant.getCompany().getId(), currentUserId);
-        if (companyUser.isEmpty() || (!companyUser.get().getRole().isCompanyAdmin() && !companyUser.get().getRole().isAdmin())) {
+        if (companyUser.isEmpty() || !companyUser.get().isActive()
+                || companyUser.get().getRole() == null || !companyUser.get().getRole().isCompanyAdmin()) {
             throw new ForbiddenException("Only company admins can upload logos");
         }
         Path storedLogo = localFileStorageService.saveLogo(logo, restaurantId);
-        restaurant.setLogoPath(storedLogo.toString());
-        restaurant.setUpdatedAt(LocalDateTime.now());
-        return mapToResponse(restaurantRepository.save(restaurant));
+        try {
+            boolean hadLogo = restaurant.getLogoPath() != null && !restaurant.getLogoPath().isBlank();
+            restaurant.setLogoPath(storedLogo.toString());
+            restaurant.setUpdatedAt(LocalDateTime.now());
+            Restaurant saved = restaurantRepository.save(restaurant);
+            auditService.logTransition(currentUserId,
+                    userRepository.findById(currentUserId).map(User::getEmail).orElse("unknown"),
+                    "UPDATE_RESTAURANT_LOGO", "Updated restaurant logo", "Restaurant", restaurantId,
+                    Map.of("hasLogo", hadLogo), Map.of("hasLogo", true),
+                    Map.of("contentType", logo.getContentType() == null ? "unknown" : logo.getContentType(),
+                            "sizeBytes", logo.getSize()), null, null);
+            return mapToResponse(saved);
+        } catch (RuntimeException ex) {
+            try {
+                localFileStorageService.deleteLogo(storedLogo, restaurantId);
+            } catch (RuntimeException cleanupEx) {
+                log.warn("Could not clean failed logo upload: {}", storedLogo);
+            }
+            throw ex;
+        }
     }
 
     public QrCodeResponse generateQrCode(Long restaurantId, String format) {
@@ -285,20 +329,26 @@ public class RestaurantService {
     public QrCodeResponse generateQrCode(Long restaurantId, String format, Long currentUserId) {
         Restaurant restaurant = restaurantRepository.findById(restaurantId)
                 .orElseThrow(() -> new ResourceNotFoundException("Restaurant not found"));
-        restaurantAccessValidator.requireRead(currentUserId, restaurant);
+        restaurantAccessValidator.requirePermission(currentUserId, restaurant, RestaurantPermission.VIEW_QR_CODE);
         return generateQrCode(restaurantId, format);
     }
 
-    public RestaurantResponse rejectRestaurantApproval(Long requestId, String reason, Long currentUserId) {
+    public RestaurantApprovalResponse rejectRestaurantApproval(Long requestId, String reason, Long currentUserId) {
         User reviewer = userRepository.findActiveById(currentUserId)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found"));
         if (!reviewer.getHighestRole().isAdmin()) {
             throw new ForbiddenException("Only platform admins can reject restaurants");
         }
-        RestaurantApprovalRequest request = restaurantApprovalRequestRepository.findById(requestId)
+        RestaurantApprovalRequest request = restaurantApprovalRequestRepository.findByIdForUpdate(requestId)
                 .orElseThrow(() -> new ResourceNotFoundException("Restaurant approval request not found"));
         if (request.getStatus() != RestaurantApprovalRequest.ApprovalStatus.PENDING) {
             throw new BadRequestException("Restaurant approval request has already been reviewed");
+        }
+
+        Restaurant restaurant = restaurantRepository.findByIdForUpdate(request.getRestaurant().getId())
+                .orElseThrow(() -> new ResourceNotFoundException("Restaurant not found"));
+        if (restaurant.getStatus() != Restaurant.RestaurantStatus.PENDING_APPROVAL) {
+            throw new BadRequestException("Only pending restaurants can be rejected");
         }
 
         request.setStatus(RestaurantApprovalRequest.ApprovalStatus.REJECTED);
@@ -306,27 +356,51 @@ public class RestaurantService {
         request.setReviewedBy(reviewer);
         request.setReviewedAt(LocalDateTime.now());
         request.setUpdatedAt(LocalDateTime.now());
-        restaurantApprovalRequestRepository.save(request);
 
-        Restaurant restaurant = request.getRestaurant();
         restaurant.setStatus(Restaurant.RestaurantStatus.INACTIVE);
         restaurant.setUpdatedAt(LocalDateTime.now());
         Restaurant saved = restaurantRepository.save(restaurant);
-        auditService.log(currentUserId, reviewer.getEmail(), "REJECT_RESTAURANT",
-                "Rejected restaurant " + restaurant.getName() + ": " + reason,
-                "Restaurant", restaurant.getId(), null, null);
-        return mapToResponse(saved);
+        auditService.logTransition(currentUserId, reviewer.getEmail(), "REJECT_RESTAURANT",
+                "Rejected restaurant " + restaurant.getName(), "Restaurant", restaurant.getId(),
+                Map.of("restaurantStatus", "PENDING_APPROVAL", "approvalStatus", "PENDING"),
+                Map.of("restaurantStatus", "INACTIVE", "approvalStatus", "REJECTED"),
+                Map.of("approvalRequestId", request.getId()), null, null);
+        return mapToApprovalResponse(restaurantApprovalRequestRepository.save(request), saved);
     }
 
-    public RestaurantResponse approveRestaurantByRequest(Long requestId, Long currentUserId) {
+    public RestaurantApprovalResponse approveRestaurantByRequest(Long requestId, Long currentUserId) {
         User reviewer = userRepository.findActiveById(currentUserId)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found"));
         if (!reviewer.getHighestRole().isAdmin()) {
             throw new ForbiddenException("Only platform admins can approve restaurants");
         }
-        RestaurantApprovalRequest request = restaurantApprovalRequestRepository.findById(requestId)
+        RestaurantApprovalRequest request = restaurantApprovalRequestRepository.findByIdForUpdate(requestId)
                 .orElseThrow(() -> new ResourceNotFoundException("Restaurant approval request not found"));
-        return approveRestaurant(request.getRestaurant().getId(), currentUserId);
+        if (request.getStatus() != RestaurantApprovalRequest.ApprovalStatus.PENDING) {
+            throw new BadRequestException("Restaurant approval request has already been reviewed");
+        }
+
+        Restaurant restaurant = restaurantRepository.findByIdForUpdate(request.getRestaurant().getId())
+                .orElseThrow(() -> new ResourceNotFoundException("Restaurant not found"));
+        if (restaurant.getStatus() != Restaurant.RestaurantStatus.PENDING_APPROVAL) {
+            throw new BadRequestException("Only pending restaurants can be approved");
+        }
+
+        request.setStatus(RestaurantApprovalRequest.ApprovalStatus.APPROVED);
+        request.setReviewedBy(reviewer);
+        request.setReviewedAt(LocalDateTime.now());
+        request.setUpdatedAt(LocalDateTime.now());
+        restaurant.setStatus(Restaurant.RestaurantStatus.ACTIVE);
+        restaurant.setUpdatedAt(LocalDateTime.now());
+
+        Restaurant savedRestaurant = restaurantRepository.save(restaurant);
+        RestaurantApprovalRequest savedRequest = restaurantApprovalRequestRepository.save(request);
+        auditService.logTransition(currentUserId, reviewer.getEmail(), "APPROVE_RESTAURANT",
+                "Approved restaurant " + restaurant.getName(), "Restaurant", restaurant.getId(),
+                Map.of("restaurantStatus", "PENDING_APPROVAL", "approvalStatus", "PENDING"),
+                Map.of("restaurantStatus", "ACTIVE", "approvalStatus", "APPROVED"),
+                Map.of("approvalRequestId", request.getId()), null, null);
+        return mapToApprovalResponse(savedRequest, savedRestaurant);
     }
 
     private String generatePngQrCode(String content) {
@@ -371,33 +445,12 @@ public class RestaurantService {
     }
 
     public boolean isSlugTaken(String slug) {
-        return restaurantRepository.existsBySlugIgnoreCase(slug);
-    }
-
-    private void validateLogoPath(String logoPath) {
-        if (logoPath == null || logoPath.isBlank()) {
-            throw new BadRequestException("Logo path is required");
-        }
-
-        String lowerPath = logoPath.toLowerCase();
-        if (!lowerPath.endsWith(".png") && !lowerPath.endsWith(".jpg") && !lowerPath.endsWith(".jpeg") && !lowerPath.endsWith(".webp")) {
-            throw new BadRequestException("Only image files are allowed");
-        }
-
-        Path path = storagePathValidator.resolve(logoPath);
-        try {
-            if (!Files.exists(path)) {
-                throw new BadRequestException("Logo file was not found");
-            }
-            if (Files.size(path) > 2 * 1024 * 1024) {
-                throw new BadRequestException("Logo file exceeds the 2MB limit");
-            }
-        } catch (IOException ex) {
-            throw new BadRequestException("Unable to read logo file");
-        }
+        return restaurantSlugRepository.existsBySlugIgnoreCase(slug);
     }
 
     private RestaurantResponse mapToResponse(Restaurant restaurant) {
+        MenuUploadLimit uploadLimit = menuUploadLimitRepository.findByRestaurantId(restaurant.getId())
+                .orElseThrow(() -> new ResourceNotFoundException("Upload limit record not found"));
         return RestaurantResponse.builder()
                 .id(restaurant.getId())
                 .companyId(restaurant.getCompany().getId())
@@ -406,12 +459,20 @@ public class RestaurantService {
                 .description(restaurant.getDescription())
                 .address(restaurant.getAddress())
                 .phone(restaurant.getPhone())
-                .logoPath(restaurant.getLogoPath())
                 .status(restaurant.getStatus().name())
-                .monthlyUploadQuota(restaurant.getMonthlyUploadQuota())
-                .monthlyUploadsUsed(restaurant.getMonthlyUploadsUsed())
+                .monthlyUploadQuota(uploadLimit.getMonthlyQuota())
+                .monthlyUploadsUsed(uploadLimit.getUploadsUsedThisMonth())
                 .createdAt(restaurant.getCreatedAt())
                 .updatedAt(restaurant.getUpdatedAt())
+                .build();
+    }
+
+    private RestaurantApprovalResponse mapToApprovalResponse(
+            RestaurantApprovalRequest request, Restaurant restaurant) {
+        return RestaurantApprovalResponse.builder()
+                .requestId(request.getId())
+                .restaurantId(restaurant.getId())
+                .restaurant(mapToResponse(restaurant))
                 .build();
     }
 }

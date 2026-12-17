@@ -1,193 +1,73 @@
-# Admin Paneli — Lokal Elle Test Rehberi
+# Admin Paneli — Manuel Test Rehberi
 
-Bu doküman, admin panelini kullanıcı gibi browser üzerinden test etmek içindir. Test sırasında backend ve frontend logları açık tutulmalıdır.
+## Ön koşul
 
-## 1. Ön koşullar
-
-- Java 21.
-- Maven.
-- Node.js ve npm.
-- Docker Desktop çalışıyor.
-- Proje kök dizini: `/Users/onatkutlu/Desktop/repos/qr-menu`.
-
-## 2. Docker ile başlatma
+Bu dosya elle çalıştırılacak senaryodur; 2026-12-16 oturumunda Docker daemon yoktu, aşağıdaki kutular kanıt gereği **işaretlenmemiştir**.
 
 ```bash
-cd /Users/onatkutlu/Desktop/repos/qr-menu
 cp .env.example .env
-docker compose config
+docker compose config --quiet
 docker compose up -d --build
-docker compose ps
+curl http://localhost:8081/health
 ```
 
-Beklenen servisler:
+Yerel seed kimlikleri gerekiyorsa yalnız `scripts/seed-local-users.*` akışını disposable/local ortamda kullanın. `.env`'deki `ADMIN_EMAIL/PASSWORD` tek başına kullanıcı seed etmez.
 
-- postgres: healthy
-- redis: healthy
-- backend: healthy
-- frontend: healthy
-- nginx: healthy
+## Rol akışları
 
-Kontrol:
+### SUPER_ADMIN
 
-```bash
-curl -i http://localhost:8081/health
-curl -i http://localhost:8081/api/health
-curl -i http://localhost:8081/actuator/health
-```
+- [ ] Login ve platform dashboard.
+- [ ] Company create/status/deactivate.
+- [ ] Company user create, membership rol değişikliği, user deactivate.
+- [ ] Restaurant/PDF/slug approval ve audit.
+- [ ] Company status/quota mutation.
 
-## 3. Lokal geliştirme ile başlatma
+### ADMIN
 
-Docker yalnızca PostgreSQL ve Redis için kullanılacaksa:
+- [ ] Platform listeleri/analytics/audit erişimi.
+- [ ] Restaurant/PDF approve-reject-preview ve slug approve.
+- [ ] Restaurant status/quota update.
+- [ ] Super Admin-only create/deactivate/role kontrollerinde 403 veya gizli control.
 
-```bash
-docker compose up -d postgres redis
-```
+### COMPANY_ADMIN
 
-Backend:
+- [ ] Company seçimi ve restoran listesi.
+- [ ] Restoran create → PENDING.
+- [ ] Company user create + restaurant assignment/permission.
+- [ ] Multipart PDF upload → PENDING.
+- [ ] Approved PDF publish → LIVE; eski aynı dil ARCHIVED.
+- [ ] QR görünüm; logo multipart API testi.
 
-```bash
-export JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home
-mvn spring-boot:run -Dspring-boot.run.profiles=local
-```
+### COMPANY_USER
 
-Frontend başka terminalde:
+- [ ] Yalnız assignment yapılan restoranları görür.
+- [ ] `UPLOAD_MENU` varsa menu upload; yoksa 403.
+- [ ] `VIEW_QR_CODE`/`VIEW_MENU` izinleri doğrulanır.
+- [ ] Platform approval/create endpointleri 403.
 
-```bash
-cd frontend
-npm install
-npm run dev
-```
+## Public
 
-Browser: `http://localhost:5173`.
+- [ ] `/qr/menu/{slug}` metadata.
+- [ ] Sadece active restaurant + LIVE dilleri.
+- [ ] PDF inline/no-store ve opaque path.
+- [ ] Eski slug: 301 metadata/logo, 308 open/pdf canonical redirect.
+- [ ] Logo persistence after container recreation.
+- [ ] Analytics `visitId` dedupe ve event semantics.
 
-Docker admin paneli: `http://localhost:8081`.
-Frontend container’ını doğrudan test etmek için: `http://localhost:3000`.
-`.env` içinde `NGINX_HTTP_PORT=80` verilirse giriş adresi `http://localhost` olur.
+## Oturum/audit/rate
 
-## 4. Login testi
+- [ ] Logout sonrası aynı JWT protected isteği 401.
+- [ ] Password reset/change sonrası tüm eski JWT'ler 401.
+- [ ] Login/public/PDF rate limit; Redis outage 503.
+- [ ] Kritik transition audit kaydı; secrets redacted.
 
-1. Login sayfasını açın.
-2. Database’de mevcut olan platform admin hesabı ile giriş yapın. `.env` içindeki `ADMIN_EMAIL` ve `ADMIN_PASSWORD` şu anda otomatik kullanıcı seed etmez; hesap yoksa önce kayıt/DB seed akışı hazırlanmalıdır.
-3. Network sekmesinde `/api/auth/login` isteğini kontrol edin.
-4. Başarılı cevapta token geldiğini kontrol edin.
-5. Dashboard’a yönlendirildiğini doğrulayın.
-6. Browser storage’da tokenın bulunduğunu doğrulayın.
+## TLS/cleanup
 
-Beklenen:
-
-- Başarılı login: dashboard.
-- Yanlış şifre: kullanıcı dostu hata.
-- Boş email/şifre: client validation.
-
-## 5. Dashboard testi
-
-1. Dashboard sayfasını yenileyin.
-2. `GET /api/admin/dashboard` isteğini açın.
-3. KPI kartlarının response ile eşleştiğini kontrol edin.
-4. Top restoranlar ve son audit kayıtlarını kontrol edin.
-
-## 6. Yetki testi
-
-1. Token olmadan `/dashboard` açmayı deneyin.
-2. `COMPANY_USER` ile `/api/admin/dashboard` çağırın.
-3. `COMPANY_ADMIN` ile başka company id’si çağırın.
-4. `SUPER_ADMIN` ile aynı isteği tekrarlayın.
-
-Beklenen:
-
-- Token yok: login’e yönlenme veya 401.
-- Yetkisiz rol: 403.
-- Company admin başka tenant verisi göremez.
-- Superadmin global veriyi görebilir.
-
-## 7. Şirket ve kullanıcı testi
-
-1. Şirket listesinde arama ve pagination deneyin.
-2. Superadmin olarak yeni şirket oluşturun.
-3. Şirkete company admin ekleyin.
-4. Kullanıcı rolünü değiştirin.
-5. Kullanıcıyı pasife alın.
-6. Yenileyerek state’in backend ile eşleştiğini kontrol edin.
-
-## 8. Restoran approval testi
-
-1. Company admin ile restoran oluşturma isteği oluşturun.
-2. Superadmin/admin hesabına geçin.
-3. Pending approval listesini açın.
-4. Restoranı onaylayın.
-5. Restoranın `ACTIVE` olduğunu kontrol edin.
-6. Audit logda reviewer ve zaman bilgisini kontrol edin.
-7. Aynı akışı rejection gerekçesi ile deneyin.
-
-## 9. PDF testi
-
-1. Yetkili kullanıcı ile geçerli PDF yükleyin.
-2. Status’ın `PENDING_APPROVAL` olduğunu kontrol edin.
-3. Admin panelde PDF preview/detail açın.
-4. PDF’i approve edin.
-5. PDF’i publish edin.
-6. Aynı dilde yeni PDF publish ederek eski dosyanın `ARCHIVED` olduğunu kontrol edin.
-7. Geçersiz/şifreli/30 sayfadan fazla PDF deneyin.
-8. Reject sırasında kategori ve açıklamanın zorunlu olduğunu doğrulayın.
-
-## 10. Slug testi
-
-1. Slug change request oluşturun.
-2. Admin panelde pending request’i açın.
-3. Approve edin.
-4. Yeni slug ile public endpointi açın.
-5. Eski slug ile redirect bilgisi veya yönlendirme davranışını kontrol edin.
-
-## 11. Audit ve logout testi
-
-1. Create/update/approve/reject işlemlerini gerçekleştirin.
-2. Audit listesinde actor, action, entity, status ve zamanı kontrol edin.
-3. Logout yapın.
-4. Aynı token ile korumalı endpoint çağırın.
-5. Tekrar login olmadan dashboard’a erişilemediğini doğrulayın.
-
-## 12. Log ve cleanup
+Geçici MVP `temporary-ip-http` yalnız IP smoke için işaretlenebilir. Production için bu manuel pass geçersizdir; TLS preflight, real DNS/cert, HTTPS redirect/HSTS ve VPS smoke gerekir.
 
 ```bash
-docker compose logs -f backend
-docker compose logs -f frontend
-docker compose logs -f nginx
+docker compose logs --tail=200 backend frontend nginx
 docker compose down
-```
-
-Veri volume’larını silmeden kapatma:
-
-```bash
-docker compose down
-```
-
-Tam temizleme yalnızca test verileri silinecekse:
-
-```bash
-docker compose down -v
-```
-
-## Test sonucu kayıt şablonu
-
-```text
-Tarih:
-Commit:
-Ortam: Docker / Lokal
-Java:
-Node:
-
-[ ] Login
-[ ] Dashboard
-[ ] Yetki/403
-[ ] Company
-[ ] User
-[ ] Restaurant approval
-[ ] PDF approval/reject/publish
-[ ] Slug approval
-[ ] Audit
-[ ] Logout
-[ ] Docker health
-
-Notlar:
+# Disposable E2E named volumes only: docker compose down -v --remove-orphans
 ```

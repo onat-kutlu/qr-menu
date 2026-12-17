@@ -1,64 +1,28 @@
 # Admin Paneli — Faz 1: Backend Güvenlik ve Tenant İzolasyonu
 
-## Amaç
+## Implemented contract
 
-Admin paneline bağlanacak tüm backend işlemlerinde kimlik, rol ve şirket/restoran kapsamını güvenli hale getirmek.
+- Spring Security stateless; JWT signature/expiry + Redis active key + blacklist zorunludur.
+- Authentication principal DB kullanıcı ID'sidir; filtre global rolü her istekte DB `global_role` ve aktif durumundan yeniden çözer.
+- `company_users.role` yalnız `COMPANY_ADMIN`/`COMPANY_USER`; platform membership rolü kabul edilmez.
+- Platform endpointleri `ADMIN`/`SUPER_ADMIN`; create/deactivate/user role gibi hassas işlemler `SUPER_ADMIN`.
+- Şirket okuma membership veya platform admini gerektirir. Şirket yöneticisi tam company restaurant erişimi; `COMPANY_USER` açık `VIEW_*`/`UPLOAD_MENU` assignment izni alır.
+- Logout aynı token'ı revoke/blacklist eder; change/reset password tüm aktif JWT'leri revocation eder.
 
-## Kapsam
+## Üretim korumaları
 
-- Method-level Spring Security.
-- 401/403 hata sözleşmesi.
-- Şirket erişim doğrulaması.
-- Restoran erişim ve izin doğrulaması.
-- Environment tabanlı CORS.
-- JWT principal/role tutarlılığı.
+- 401/403 yapılandırılmış JSON response'tur.
+- Backend rate limiting: login 5/IP+email, public 60/IP+key, PDF 10/IP+key; 60 sn Redis window, Redis yoksa 503.
+- Trusted proxy CIDR yalnız `X-Forwarded-For` çözümlemesinde kabul edilir.
+- CORS yapılandırması environment'tan okunur; public/health/auth allowlist, diğer istekler authenticated'tir.
 
-## Değişecek alanlar
+## Acceptance evidence
 
-- `SecurityConfig` içine `@EnableMethodSecurity`.
-- Admin controller’larına `@PreAuthorize`.
-- `CompanyAccessValidator` ve `RestaurantAccessValidator`.
-- `RestaurantUser` entity/repository ve permission enum.
-- Permission reddeden servislerde `ForbiddenException`.
-- JWT filter’da authentication principal olarak user id.
-- CORS origins için `${CORS_ALLOWED_ORIGINS}`.
+`ApiAuthorizationRoleMatrixTest` 48 case ve auth/company/restaurant/rate/JWT testleri geçti. E2E logout replay testleri yazıldı fakat Docker olmadığı için **not executed**.
 
-## Yetki kuralları
+## Açık üretim kapısı
 
-- Kimlik yoksa protected endpoint `401`.
-- Kimlik var fakat rol/scope uygun değilse `403`.
-- `SUPER_ADMIN` global erişebilir.
-- `ADMIN` platform approval işlemlerine erişebilir.
-- `COMPANY_ADMIN` yalnızca aktif üyeliği olan company scope’unda çalışabilir.
-- `COMPANY_USER` yalnızca kendisine atanmış restoran ve permission kapsamını kullanabilir.
-
-## Güvenlik notu
-
-Frontend’de buton gizlemek güvenlik değildir. Her write ve read kapsamı backend’de tekrar kontrol edilmelidir.
-
-## Otomatik testler
-
-- JWT’den user id ve authority doğru çıkarılır.
-- Admin endpointi anonim istekte 401 döner.
-- COMPANY_USER admin endpointinde 403 alır.
-- COMPANY_ADMIN başka company id ile 403 alır.
-- SUPER_ADMIN global listeyi okuyabilir.
-- Restaurant permission yoksa menu işlemi reddedilir.
-
-## Manuel doğrulama
-
-```bash
-curl -i http://localhost/api/admin/dashboard
-curl -i -H "Authorization: Bearer $COMPANY_USER_TOKEN" http://localhost/api/admin/dashboard
-curl -i -H "Authorization: Bearer $SUPER_ADMIN_TOKEN" http://localhost/api/admin/dashboard
-```
-
-## Kabul kriterleri
-
-- [x] Kimlik ve yetki hatalarının servis katmanı 403 davranışı düzeltildi.
-- [x] Şirketler arası korumalı read erişimi validator ile engelleniyor.
-- [x] JWT principal controller’ların beklediği kullanıcı kimliğini taşıyor.
-- [x] CORS environment üzerinden okunuyor.
-- [x] Güvenlik regression testleri Java 21 ile geçiyor.
-
-Not: Faz 3 admin CRUD endpointlerinin method-level annotation kapsamı, endpointler eklendikçe genişletilecektir.
+- Preprod/prod yalnız HTTPS/TLS modunda.
+- `application-prod.yml` backend SSL kapalı tutulur; production TLS
+  `nginx-tls.conf` tarafından public katmanda sonlandırılır ve internal backend
+  upstream HTTP kalır.

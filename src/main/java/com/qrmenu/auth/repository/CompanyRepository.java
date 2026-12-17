@@ -19,6 +19,8 @@ import java.util.Optional;
 @Repository
 public interface CompanyRepository extends JpaRepository<Company, Long> {
 
+    long countByDeletedAtIsNull();
+
     @Query("SELECT c FROM Company c WHERE c.deletedAt IS NULL")
     Page<Company> search(Pageable pageable);
 

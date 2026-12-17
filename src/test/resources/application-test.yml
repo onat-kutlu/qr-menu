@@ -1,0 +1,4 @@
+app:
+  auth:
+    recovery:
+      fixed-codes-enabled: true

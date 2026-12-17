@@ -17,7 +17,7 @@ import java.util.Set;
  * User entity representing a user account in the QR Menu system.
  *
  * A user can be associated with multiple companies through the company_users join table.
- * Each association has a specific role (SUPER_ADMIN, ADMIN, COMPANY_ADMIN, COMPANY_USER).
+ * Memberships use company-scoped roles, while platform authority is stored in globalRole.
  */
 @Entity
 @Table(name = "users", indexes = {
@@ -101,20 +101,17 @@ public class User {
     }
 
     /**
-     * Get the highest role for this user across all companies.
-     * Used for quick permission checks (admin roles override company roles).
+     * Get the highest effective role without allowing company memberships to
+     * grant platform authority.
      */
     public UserRole getHighestRole() {
-        if (globalRole != null && globalRole.isAdmin()) {
+        if (globalRole != null && globalRole.isPlatformRole()) {
             return globalRole;
         }
         return companies.stream()
                 .map(CompanyUser::getRole)
-                .min((r1, r2) -> {
-                    if (r1.isAdmin()) return -1;
-                    if (r2.isAdmin()) return 1;
-                    return 0;
-                })
+                .filter(role -> role != null && role.isCompanyRole())
+                .min((r1, r2) -> Boolean.compare(!r1.isCompanyAdmin(), !r2.isCompanyAdmin()))
                 .orElse(UserRole.COMPANY_USER);
     }
 

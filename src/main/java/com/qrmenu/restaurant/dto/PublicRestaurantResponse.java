@@ -18,7 +18,7 @@ public class PublicRestaurantResponse {
     private String slug;
     private String address;
     private String phone;
-    private String logoPath;
+    private String logoUrl;
     /** Language-specific menu URLs. */
     private Map<String, String> openUrls;
     /** Legacy alias for the first available language URL. */

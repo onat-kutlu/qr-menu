@@ -1,391 +1,148 @@
-# QR Menü — MVP Projesi
+# QR Menü MVP
 
-Firmaların birden fazla restoran/şube tanımlayabildiği, her restoran için dil bazlı PDF menüler yükleyebildiği ve QR kodu üzerinden müşterilere sunabildiği bir QR menü sistemi.
+Çok şirketli QR menü uygulaması. Şirket yöneticileri restoran açar, şirket kullanıcılarını restoran/izin bazında görevlendirir, çok dilli PDF menü yükler ve yayımlar. Platform operatörleri restoran, PDF ve slug değişikliklerini inceler. Müşteri `/qr/menu/{slug}` üzerinden yalnızca aktif restoranın canlı menülerini görür.
 
-## 🚀 MVP Aşaması
+## Doğrulanmış teknoloji
 
-Bu repo MVP (Minimum Viable Product) aşamasında geliştirilmektedir. MVP'nin amacı, ürünün temel iş akışını dış servis bağımlılığı olmadan çalışır hale getirmektir.
+- Java 21 (yalnızca 21.x; Maven enforcer/toolchain ve `--release 21`)
+- Spring Boot 3.3.2
+- PostgreSQL 16 + Flyway
+- Redis 7 (aktif JWT oturumları ve uygulama rate limiting)
+- React 18, Vite 6, TypeScript 5.8
+- Nginx reverse proxy; Docker Compose topolojisi
+- PDFBox, ZXing
 
-### Mimari
+## Hızlı başlatma
 
-- **Backend:** Java 21 + Spring Boot 3.x
-- **Database:** PostgreSQL 16
-- **Cache/Session:** Redis 7
-- **Reverse Proxy:** Nginx
-- **Deploy:** Docker Compose
-- **Frontend:** React 18 + Vite + TypeScript
-- **Frontend runtime:** Nginx static container, dış Nginx üzerinden `/` altında
-
-## 📋 Başlangıç
-
-### Gereksinimler
-
-- Docker
-- Docker Compose
-- Maven (lokal development için opsiyonel)
-- Java 21 (lokal development için)
-
-### 1. Environment Hazırlığı
+Gereksinimler: Docker Compose v2 ve güçlü `.env` değerleri.
 
 ```bash
 cp .env.example .env
-```
-
-`.env` dosyasını gerekirse düzenleyin (lokal development için varsayılanlar yeterlidir).
-
-### 2. Docker Compose ile Başlatma
-
-```bash
-docker-compose up -d
-```
-
-Bu komut şu servisleri başlatacak:
-- PostgreSQL (`:5432`)
-- Redis (`:6379`)
-- Spring Boot Backend (`:8080`)
-- React/Vite Admin Frontend (`:3000`, doğrudan test için)
-- Nginx (`:8081` by default; `.env` ile `80` yapılabilir)
-
-### 3. Health Check
-
-Tüm servisler sağlıklı olup olmadığını kontrol edin:
-
-```bash
-# Backend health
-curl http://localhost:8080/api/health
-
-# Nginx health
-curl http://localhost:8081/health
-
-# Backend info
-curl http://localhost:8080/api/info
-
-# Admin frontend
-open http://localhost:8081
-```
-
-### 4. Logları İzleme
-
-```bash
-# Tüm servisler
-docker-compose logs -f
-
-# Sadece backend
-docker-compose logs -f backend
-
-# Sadece database
-docker-compose logs -f postgres
-```
-
-## 📁 Proje Yapısı
-
-```
-qr-menu/
-├── frontend/                  # React/Vite admin paneli
-│   ├── src/
-│   ├── Dockerfile
-│   └── package.json
-├── src/
-│   ├── main/
-│   │   ├── java/com/qrmenu/
-│   │   │   ├── common/          # Shared config, exception, response
-│   │   │   ├── auth/            # Auth module (Module 2)
-│   │   │   ├── company/         # Company module (Module 2)
-│   │   │   ├── restaurant/      # Restaurant module (Module 3)
-│   │   │   ├── menu/            # Menu/PDF module (Module 4+)
-│   │   │   ├── storage/         # Storage abstraction
-│   │   │   ├── analytics/       # Analytics (Module 9)
-│   │   │   ├── audit/           # Audit logs
-│   │   │   └── admin/           # Admin panel (Module 11)
-│   │   └── resources/
-│   │       ├── application.yml
-│   │       ├── application-local.yml
-│   │       ├── application-mvp.yml
-│   │       ├── db/migration/    # Flyway migrations
-│   │       └── logback-spring.xml
-│   └── test/
-├── Dockerfile
-├── docker-compose.yml
-├── nginx.conf
-├── pom.xml
-├── .env.example
-├── .gitignore
-└── README.md
-```
-
-Admin paneli planı ve lokal elle test rehberi için [docs/admin-panel/plan/00-kararlar-ve-mevcut-durum.md](docs/admin-panel/plan/00-kararlar-ve-mevcut-durum.md) ve [docs/admin-panel/manual-test.md](docs/admin-panel/manual-test.md) dosyalarına bakın.
-
-## 🔌 API Endpoints (Modül 1)
-
-### Health Check
-```
-GET  /api/health       # Application health status
-GET  /api/info         # Application info
-```
-
-### Actuator (Development)
-```
-GET  /actuator/health  # Spring Boot actuator health
-```
-
-## 🗄️ Database
-
-### Flyway Migrations
-
-Database migrations otomatik olarak Spring Boot başlatıldığında çalışır. Migration dosyaları `src/main/resources/db/migration/` klasöründe tutulur.
-
-Mevcut migrations:
-- `V001__init_tables.sql` — Temel tablo yapısı
-
-### Database Bağlantı
-
-```bash
-# PostgreSQL container'ına bağlan
-docker exec -it qr-menu-postgres psql -U postgres -d qrmenu
-
-# Tabloları listele
-\dt
-
-# Specific tablo detayları
-\d menu_versions
-```
-
-## 🔐 Logging
-
-Loglar aşağıdaki yerlere yazılır:
-
-- **Application Log:** `/storage/logs/app.log` ve `app-YYYY-MM-DD.i.log.gz`
-- **Error Log:** `/storage/logs/error.log` ve `error-YYYY-MM-DD.i.log.gz`
-- **Audit Log:** `/storage/logs/audit.log` ve `audit-YYYY-MM-DD.i.log.gz`
-
-Tüm loglar otomatik olarak günlük dosyalara bölünür ve 30-90 gün saklanır.
-
-## 🚀 Modül 12 — Logging, Backup ve Deploy
-
-Bu modül kapsamında uygulama çalıştırma, günlük log yönetimi, PostgreSQL yedekleme ve uzak deploy akışı tamamlanmıştır.
-
-### Komutlar
-
-```bash
-# PostgreSQL backup
-bash scripts/backup-db.sh
-
-# PostgreSQL restore
-bash scripts/restore-db.sh /storage/backups/postgres/qrmenu-2025-01-01_00-00-00.sql.gz
-
-# Uygulamayı çalıştır
-cp .env.example .env
+docker compose config --quiet
 docker compose up -d --build
 ```
 
-### Deployment
+Varsayılan geçici MVP portları:
 
-- GitHub Actions ile SSH deploy örneği: `.github/workflows/deploy.yml`
-- VPS üzerinde uygulama yolu: `${APP_DIR}`
-- `.env` dosyası ortam değişkenlerini yönetir
-- Docker Compose tek komutla yükseltme yapar
+- Backend: `http://127.0.0.1:8080`
+- Frontend container: `http://localhost:3000`
+- Nginx giriş noktası: `http://localhost:8081`
 
-### Backup
-
-- `scripts/backup-db.sh` her çalıştırıldığında `pg_dump` ile gzip yedek üretir
-- 30 gün üzeri eski yedekler otomatik silinir
-- Yedekler `/storage/backups/postgres` altında tutulur
-
-### Restore
+Kontroller:
 
 ```bash
-bash scripts/restore-db.sh /storage/backups/postgres/qrmenu-2025-01-01_00-00-00.sql.gz
+curl http://localhost:8081/health
+curl http://localhost:8080/api/health
+curl http://localhost:8080/actuator/health
 ```
 
-Daha ayrıntılı operasyon talimatları için [docs/backup-and-deploy.md](docs/backup-and-deploy.md) dosyasına bakın.
+`DEPLOY_MODE=temporary-ip-http` yalnızca açıkça etiketlenmiş MVP/IP testi içindir. `preprod` ve `prod` için DNS adı, HTTPS, sertifika, TLS Nginx yapılandırması ve preflight zorunludur; ayrıntı: [docs/backup-and-deploy.md](docs/backup-and-deploy.md).
 
-## 🧪 Test
+## Rol modeli
 
-### Health Endpoint Test
+Platform yetkisi yalnızca `users.global_role` alanındaki `SUPER_ADMIN` veya `ADMIN` rolünden gelir. `company_users.role` yalnızca `COMPANY_ADMIN`/`COMPANY_USER` kabul eder; şirket üyeliği hiçbir zaman platform yetkisi oluşturmaz.
+
+| İşlem | ADMIN | SUPER_ADMIN | COMPANY_ADMIN | COMPANY_USER |
+|---|---:|---:|---:|---:|
+| Platform listeleri/dashboard/analytics/audit okuma | Evet | Evet | Hayır | Hayır |
+| Şirket oluşturma / silme (soft deactivate) | Hayır | Evet | Hayır | Hayır |
+| Şirket durumu değiştirme | Evet | Evet | Hayır | Hayır |
+| Platform ekranından şirket kullanıcısı oluşturma, rol değiştirme, kullanıcı pasife alma | Hayır | Evet | Hayır | Hayır |
+| Restoran onay/red, PDF preview/onay/red, slug onayı | Evet | Evet | Hayır | Hayır |
+| Restoran durum/kota güncelleme | Evet | Evet | Hayır | Hayır |
+| Şirket içinde restoran oluşturma | Hayır | Hayır* | Evet | Hayır |
+| Şirket kullanıcısı oluşturma | Hayır | Evet | Evet | Hayır |
+| Restoran assignment/izin yönetimi | Evet | Evet | Evet | Hayır |
+| Menü yükleme; restoran/menü/QR görüntüleme | Evet** | Evet** | Evet | Yalnızca restoran assignment izni |
+| Onaylı PDF yayımlama | Evet | Evet | Evet | Hayır |
+
+\* Global platform rolü tek başına şirket UI/API mutasyonlarına `COMPANY_ADMIN` üyeliği sağlamaz.
+\** Platform rolü servis validator'larında tüm restoranları okuyabilir/işletebilir; iş akışında operasyon kararı yine endpoint bazlıdır.
+
+`COMPANY_USER` için `restaurant_users` atamaları `VIEW_RESTAURANT`, `VIEW_MENU`, `UPLOAD_MENU`, `VIEW_QR_CODE` izinlerinden oluşur. Atamalar yalnızca aktif şirket üyelerine yapılır; şirketten çıkarma veya `COMPANY_ADMIN` rolüne geçiş bunları pasife alır.
+
+## Ana iş kuralları
+
+- Restoran oluşturma `PENDING_APPROVAL` durumundadır. Platform `ADMIN` veya `SUPER_ADMIN` approve/reject eder; approve `ACTIVE`, reject `INACTIVE` sonucunu verir.
+- PDF yükleme yalnız `multipart/form-data` ile kabul edilir. Gövde alanları `restaurantId`, `language`, `file`; geçerli diller `TR`, `EN`, `DE`, `FR`.
+- Yüklenen PDF `PENDING_APPROVAL` olur; yalnız platform admini `APPROVED` veya `REJECTED` yapabilir. `APPROVED` tek başına müşteriye görünmez.
+- Yayımlama yetkisi platform admini veya ilgili şirketin `COMPANY_ADMIN` üyesindedir. Yayımlama `LIVE` yapar ve aynı restoran/dilde önceki canlı sürümü `ARCHIVED` eder.
+- Yükleme limiti `menu_upload_limits` kaydında otoritedir. Periyot UTC ay başlangıcıdır. Başarılı yükleme kullanımı artırır; aynı UTC periyodunda PDF reddi bir kredi iade eder. Dosya/DB hatasında geçici dosya temizlenir.
+- Dosya cevapları/fonksiyon DTO'ları fiziksel `filePath` vermez. PDF/logo sunucuda depolanır ve güvenli relative/opaque dosya adıyla çözülür.
+- Logo yalnız multipart endpoint ile, PNG/JPEG/WEBP ve en fazla 2 MB kabul eder; host `storage/logos` bind mount'unda kalır.
+- `restaurant_slugs` güncel, tarihsel ve rezerve edilen slug'ların otoritesidir. Eski slug API'si permanent redirect (`301` info/logo, `308` open/pdf) ve canonical URL verir.
+- Aktif restoranın yalnızca `LIVE` dil menüleri public olarak listelenir.
+
+## Public API ve sayfa
+
+- UI: `GET /qr/menu/{slug}`
+- Metadata: `GET /api/public/menus/{slug}?visitId=...`
+- Menü metadata: `GET /api/public/menus/{slug}/open?lang=tr&visitId=...`
+- PDF stream: `GET /api/public/menus/{slug}/pdf?lang=tr&visitId=...`
+- Logo stream: `GET /api/public/menus/{slug}/logo`
+
+PDF yanıtı inline, `application/pdf`, `private, no-store`; fiziksel depolama yolu dışarı verilmez. UI doğrudan PDF endpointini açar. `open` endpointi geriye uyumlu metadata sözleşmesidir.
+
+## Uygulama API grupları
+
+| Grup | Ana route'lar |
+|---|---|
+| Auth | `POST /api/auth/login`, `POST /api/auth/logout`, `POST /api/auth/register`, `POST /api/auth/refresh`, `POST /api/auth/forgot-password`, `POST /api/auth/reset-password`, `POST /api/auth/change-password`, `POST /api/auth/verify-email`, `POST /api/auth/request-verification-code` |
+| Company | `GET /api/companies`; `GET/POST/DELETE /api/companies/{companyId}/users...`; `/api/companies/{companyId}/restaurant-users...` |
+| Restaurant | `POST /api/restaurants`; `GET /api/restaurants/company/{companyId}`; `GET /api/restaurants/{id}`; `POST .../slug-change`; `POST .../logo/upload`; `GET .../qr` |
+| Menu | `POST /api/menus/upload`; `GET /api/menus/restaurant/{id}`; `POST /api/menus/{id}/approve|publish|reject` |
+| Admin | `/api/admin/dashboard`, `/companies`, `/users`, `/restaurants`, `/pdf-approvals`, `/slug-change-requests`, `/audit-logs` |
+| Health | `GET /api/health`, `GET /api/info`, `GET /actuator/health` |
+
+Pagination cevapları `items`, `page`, `size`, `totalElements`, `totalPages`, `first`, `last` içerir; `size` 100 ile sınırlandırılır.
+
+## Analytics, oturum ve rate limiting
+
+- `LANDING_VIEW` başarılı public metadata çağrısında, `MENU_OPEN` geçerli canlı PDF'yi açan `open` veya `pdf` çağrısında kaydedilir.
+- İstemci `visitId` localStorage ile üretir. Aynı event/restoran/dil/visit/gün için tekrar kaydı engellenir; `visitId` yoksa dedupe yapılamaz.
+- Dashboard açık/landing ve conversion değerlerini gösterir. `visitId` bulunan veride conversion, aynı restoran ve gün içinde landing sonrası menu açan benzersiz ziyaretlerdir; benzersiz landing yoksa ham event oranına düşer.
+- IP alanı SHA-256 hash olarak analytics'te tutulur; ziyaretçi kimlik sistemi değildir.
+- JWT Redis'te aktif olmalıdır. Logout aktif tokenı siler ve kalan ömrü boyunca blacklist eder. Şifre değişikliği/reset tüm aktif token indeksini iptal eder. Frontend logout sunucu çağrısı başarısız olsa bile local `sessionStorage` oturumunu temizler.
+- Uygulama filtresi IP + endpoint anahtarına 60 saniyelik Redis penceresi uygular: login/email 5, public 60, PDF 10. Redis hatası 503'tür. Nginx ayrıca IP bazlı auth 5/dk, PDF 10/dk, API 100/sn ve PDF eşzamanlı/transfer sınırı uygular. Ortamındaki `RATE_LIMIT_*` değerleri şu an Java limit sabitlerini değiştirmez.
+
+## Audit
+
+Başarılı login/logout, başarısız login, şirket/kullanıcı/restoran ataması, restoran/PDF/slug durum değişiklikleri, upload/publish/logo ve password işlemleri DB `audit_logs` kaydı ile izlenir. Ayrıntılar yapılandırılmış `oldState/newState/metadata` içerir; password/token/secret alanları redakte edilir. `storage/logs/audit.log` ayrıca yalnız local/MVP profile'ında operasyonel log görünürlüğü sağlar.
+
+## Kalite kapıları
 
 ```bash
-curl -X GET http://localhost:8080/api/health
+# Tekil Java 21 + backend + frontend gate
+bash scripts/quality-gates.sh
+
+# Sadece backend
+mvn -B clean verify
+
+# Sadece frontend
+cd frontend
+npm ci
+npm test -- --run
+npm run lint
+npm run build
+
+# Docker gerekiyorsa gerçek Compose + Playwright
+cd frontend
+npm run test:e2e
 ```
 
-Beklenen Response:
-```json
-{
-  "success": true,
-  "message": "Application is healthy",
-  "data": {
-    "status": "UP"
-  },
-  "timestamp": "2024-07-13T10:30:00"
-}
-```
+16 Aralık 2026 kanıtı: `scripts/quality-gates.sh` geçti. Backend 170 test raporladı; 168 çalıştı ve 2 Docker/Testcontainers testi daemon olmadığı için skipped. Frontend 14 dosyada 34 test geçti; type/lint ve production build geçti. Compose config ve script shell syntax kontrolleri geçti. `npm run test:e2e`, Docker daemon yokluğu nedeniyle **SKIPPED (not passed)** çıktı verdi; bu sonuç browser/Compose kabulü değildir. Ayrıntı: [docs/quality-gates.md](docs/quality-gates.md).
 
-### Database Connection Test
+## Operasyon ve kapsam
 
-```bash
-docker exec qr-menu-backend java -cp /app/app.jar \
-  -Dspring.profiles.active=local \
-  -Dspring.datasource.url=jdbc:postgresql://postgres:5432/qrmenu \
-  -Dspring.datasource.username=postgres \
-  -Dspring.datasource.password=postgres
-```
+- Flyway migration'ları uygulama başlangıcında çalışır (`V001`–`V014`).
+- Backup: `bash scripts/backup-db.sh`
+- Restore: `bash scripts/restore-db.sh <yedek.sql.gz>`
+- Deploy: `.github/workflows/deploy.yml`, production GitHub Environment ve `main` korumaları.
+- Detaylı iş kuralları: [docs/business/qr-menu-business-handbook.md](docs/business/qr-menu-business-handbook.md)
+- Yol haritası ve future scope: [qr_menu_project_roadmap.md](qr_menu_project_roadmap.md)
+- Admin kabul kayıtları: [docs/admin-panel](docs/admin-panel)
+- Public kabul kayıtları: [docs/public-landing](docs/public-landing)
 
-### Redis Connection Test
+## Kabul notu
 
-```bash
-docker exec qr-menu-redis redis-cli PING
-# Output: PONG
-```
-
-## 🛠️ Development
-
-### Lokal Maven ile Çalıştırma
-
-```bash
-# Build
-mvn clean package
-
-# Spring Boot çalıştır (PostgreSQL ve Redis container'lar çalışmalı)
-mvn spring-boot:run -Dspring-boot.run.arguments="--spring.profiles.active=local"
-```
-
-### IDE Setup (IntelliJ IDEA)
-
-1. Projeyi aç
-2. File → Project Structure
-3. Project SDK'yı Java 21 olarak ayarla
-4. Lombok annotation processing enable et: Settings → Compiler → Annotation Processors
-
-## 📊 Monitoring
-
-### Container Health
-
-```bash
-docker-compose ps
-```
-
-### Database Backup
-
-MVP'de database backup'lar otomatik olarak `/storage/backups/` klasöründe saklanır.
-
-```bash
-# Manual backup
-docker exec qr-menu-postgres pg_dump -U postgres qrmenu | gzip > backup-$(date +%Y%m%d).sql.gz
-
-# Restore
-zcat backup-20240713.sql.gz | docker exec -i qr-menu-postgres psql -U postgres -d qrmenu
-```
-
-## 🚢 Deployment
-
-### MVP Deployment (Single VPS)
-
-Tüm servisler Docker Compose ile aynı VPS üzerinde çalışır. Deployment şu adımları içerir:
-
-1. Repo'yu VPS'ye clone et
-2. `.env` dosyasını düzenle
-3. `docker-compose up -d` çalıştır
-4. Health endpoints'leri kontrol et
-
-### PreProd Deployment
-
-PreProd aşamasında:
-- Cloudflare CDN entegrasyonu
-- R2 object storage
-- Real email provider
-- Production-like security
-
-## 📝 Modüller ve Yol Haritası
-
-| Modül | Başlık | Durum |
-|-------|--------|-------|
-| 1 | Proje İskeleti | ✅ Tamamlandı |
-| 2 | Auth & Firma & Roller | ⏳ Bekleme |
-| 3 | Restoran & Slug | ⏳ Bekleme |
-| 4 | PDF Upload & Validasyon | ⏳ Bekleme |
-| 5 | Admin PDF Onay | ⏳ Bekleme |
-| 6 | PDF Canlıya Alma | ⏳ Bekleme |
-| 7 | Public Landing & QR | ⏳ Bekleme |
-| 8 | QR Üretimi | ⏳ Bekleme |
-| 9 | Analytics | ⏳ Bekleme |
-| 10 | Rate Limit | ⏳ Bekleme |
-| 11 | Admin Panel | ⏳ Bekleme |
-| 12 | Frontend & Logging | ⏳ Bekleme |
-
-## 🐛 Troubleshooting
-
-### Backend container ayağa kalkmıyor
-
-```bash
-# Logları kontrol et
-docker-compose logs backend
-
-# Container'ı rebuild et
-docker-compose down
-docker-compose build --no-cache
-docker-compose up -d
-```
-
-### PostgreSQL bağlantısı hatası
-
-```bash
-# PostgreSQL container'ının healthy olduğundan emin ol
-docker-compose ps postgres
-
-# Container'ı restart et
-docker-compose restart postgres
-
-# Logs'ları kontrol et
-docker-compose logs postgres
-```
-
-### Redis bağlantısı hatası
-
-```bash
-# Redis connection test
-docker exec qr-menu-redis redis-cli PING
-
-# Restart
-docker-compose restart redis
-```
-
-### Port çakışması
-
-Port'lar zaten kullanımda ise `docker-compose.yml` dosyasını düzenleyerek değiştirin:
-
-```yaml
-backend:
-  ports:
-    - "8081:8080"  # Host:Container
-```
-
-## 📞 Destek
-
-Sorun yaşıyorsanız:
-1. Logları kontrol edin (`docker-compose logs`)
-2. Bu README'deki troubleshooting bölümünü inceleyin
-3. GitHub issues'a açın
-
-## 📄 Lisans
-
-Bu proje MVP aşamasında geliştirilmektedir.
-
-## 🎯 MVP Başarı Kriterleri
-
-MVP aşağıdaki senaryoyu uçtan uca çalıştırabiliyorsa başarılıdır:
-
-- [ ] Superadmin login olabilir
-- [ ] Firma oluşturabilir
-- [ ] Firma admin atayabilir
-- [ ] Firma admini restoran talep oluşturabilir
-- [ ] Admin restoranı onaylayabilir
-- [ ] Yetkili kullanıcı PDF yükleyebilir
-- [ ] Admin PDF'i onaylayabilir
-- [ ] Restoran PDF'i canlıya alabilir
-- [ ] QR URL üretilebilir
-- [ ] Müşteri QR'ı okuyup landing page'i açabilir
-- [ ] Analytics event'leri kaydedilir
-- [ ] Admin dashboard'da veriler görülür
-
----
-
-**Proje Yol Haritası:** [qr_menu_project_roadmap.md](qr_menu_project_roadmap.md)
+Otomatik/backend/frontend kabulü mevcut kanıtla geçmiştir. Gerçek Docker stack, browser E2E, VPS smoke ve production TLS uçtan uca kabulü çalıştırılmadığı için açık kapıdır; Docker daemon açıldığında tekrar çalıştırılmalıdır. External object storage/CDN, gerçek e-posta, production operasyonel gözlemlenebilirlik ve gerçek TLS/VPS dağıtımı mevcut MVP kapsamı dışıdır veya henüz doğrulanmamıştır.

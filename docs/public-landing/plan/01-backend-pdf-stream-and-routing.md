@@ -1,37 +1,27 @@
 # Public Landing — Faz 1: Backend PDF Stream ve Routing
 
-## Amaç
-
-LIVE PDF’i filesystem path açmadan güvenli biçimde browser’a inline stream etmek.
-
-## Endpointler
-
-- `GET /api/public/menus/{slug}`
-- `GET /api/public/menus/{slug}/open?lang=tr`
-- `GET /api/public/menus/{slug}/pdf?lang=tr&visitId=...`
-- `GET /api/public/menus/{slug}/logo`
-
-## Güvenlik
-
-- Restaurant ACTIVE olmalı.
-- İstenen dilde LIVE menu olmalı.
-- DB’deki path storage root altında çözülmeli.
-- Path traversal kabul edilmemeli.
-- `/storage` Nginx üzerinden yayınlanmamalı.
-- PDF `private, no-store` cache policy ile dönmeli.
-- PDF download rate limit IP başına 10 request/dk, 2 eşzamanlı transfer ve Nginx response rate limiti uygulamalı.
-- `MENU_OPEN` yalnızca dosya doğrulandıktan sonra yazılmalı.
-
-## Response
+## Routes
 
 ```text
-Content-Type: application/pdf
-Content-Disposition: inline; filename="restaurant-tr.pdf"
+GET /api/public/menus/{slug}
+GET /api/public/menus/{slug}/open?lang=
+GET /api/public/menus/{slug}/pdf?lang=
+GET /api/public/menus/{slug}/logo
 ```
 
-## Kabul
+All resolve the global slug registry. Historical aliases permanently redirect. Public service requires active company, active restaurant, and live menu file for PDF.
 
-- Aktif LIVE PDF 200 ve PDF content type döner.
-- Pasif restoran 404 döner.
-- LIVE olmayan dil 404 döner.
-- Dosya yoksa frontend HTML yerine standart hata döner.
+## Security
+
+- Server resolves opaque relative storage paths; API never returns physical paths.
+- PDF stream is inline/no-store and logo is content typed/no-cache.
+- Unknown/inactive/missing menu yields not found, not a storage detail.
+- Backend Redis limiting: public 60/60s, PDF 10/60s. Nginx adds auth/public/PDF request, connection and bandwidth limits.
+
+## Analytics
+
+Metadata records `LANDING_VIEW`; `/open` and `/pdf` record `MENU_OPEN`. Same visit/dimension/day is deduplicated. Calling `/open` and then `/pdf` with the same visit can dedupe because the dimension is the same event/language.
+
+## Acceptance
+
+Controller/service/storage/analytics tests pass. Real Nginx/PDF transfer remains **not executed** because Docker daemon was unavailable.

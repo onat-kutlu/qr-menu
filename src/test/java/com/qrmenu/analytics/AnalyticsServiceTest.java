@@ -18,6 +18,9 @@ import java.time.LocalDateTime;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.when;
+import static org.mockito.ArgumentMatchers.*;
 
 @ExtendWith(MockitoExtension.class)
 class AnalyticsServiceTest {
@@ -78,5 +81,22 @@ class AnalyticsServiceTest {
         assertEquals(MenuVersion.Language.TR, event.getLanguage());
         assertEquals("visit-xyz", event.getVisitId());
         assertNotNull(event.getIpHash());
+    }
+
+    @Test
+    void shouldRecordOnlyOneEventPerVisitPerDay() {
+        Restaurant restaurant = Restaurant.builder()
+                .id(14L)
+                .company(Company.builder().id(9L).name("Acme").slug("acme").build())
+                .name("Refresh Safe")
+                .slug("refresh-safe")
+                .build();
+        when(analyticsEventRepository.eventExistsForVisit(
+                eq("LANDING_VIEW"), eq(14L), eq("same-visit"), isNull(), any(), any()))
+                .thenReturn(true);
+
+        analyticsService.recordLandingView(restaurant, "same-visit", "127.0.0.1", "JUnit");
+
+        verify(analyticsEventRepository, never()).save(any());
     }
 }

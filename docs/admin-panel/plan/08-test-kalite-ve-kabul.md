@@ -1,59 +1,33 @@
-# Admin Paneli — Faz 8: Test, Kalite ve MVP Kabulü
+# Admin Paneli — Faz 8: Kalite ve Kabul
 
-## Amaç
-
-Admin panelini yalnızca derlenen değil, güvenlik ve iş akışı açısından doğrulanmış hale getirmek.
-
-## Backend kalite kapısı
+## Commands
 
 ```bash
-export JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-21.jdk/Contents/Home
-mvn test
+bash scripts/quality-gates.sh
+cd frontend && npm run test:e2e
 ```
 
-Kontroller:
+Java 21 zorunludur. `mvn clean verify`; ardından `npm ci`, 34 frontend Vitest, lint/type check ve Vite build çalışır.
 
-- Unit test.
-- MockMvc controller test.
-- 401/403 testleri.
-- Company isolation.
-- Pagination/filter/sort.
-- Approval state transition.
-- Audit.
-- PDF validation.
+## Current result — 2026-12-16
 
-## Frontend kalite kapısı
+- Backend: 170 tests; 168 passed, 2 Docker/Testcontainers skipped.
+- Frontend: 14 files / 34 tests passed.
+- TypeScript/lint/build: passed.
+- Compose config/shell syntax: passed.
+- Docker/Playwright: **SKIPPED (not passed)** because daemon unavailable.
 
-```bash
-cd frontend
-npm run lint
-npm run test -- --run
-npm run build
-```
+## Actual acceptance
 
-## Docker kalite kapısı
+- [x] Auth/role/tenant matrix.
+- [x] Company, assignment, restaurant, PDF, slug, analytics, rate, storage, audit tests.
+- [x] Frontend component/workflow tests.
+- [x] Java 21 and non-Docker quality gate.
+- [ ] Compose/browser E2E.
+- [ ] VPS smoke.
+- [ ] Production TLS deployment.
 
-```bash
-docker compose config
-docker compose up -d --build
-docker compose ps
-curl -f http://localhost/health
-curl -f http://localhost/api/health
-```
-
-## Uçtan uca senaryo
-
-```text
-login → şirket → şirket admini → restoran talebi → restoran approval
-→ PDF upload → PDF approval → publish → QR/public landing
-→ MENU_OPEN analytics → dashboard → audit log
-```
-
-## Kabul kriterleri
-
-- [ ] Backend ve frontend testleri hatasız.
-- [ ] Docker smoke test geçiyor.
-- [ ] Yetkisiz erişimler engelleniyor.
-- [ ] Kritik mutasyonlar auditleniyor.
-- [ ] Manuel Türkçe test senaryosu tamamlanıyor.
-- [ ] Tamamlanmayan PreProd/PROD işleri tamamlandı olarak işaretlenmiyor.
+`preprod`/`prod` için temporary IP/HTTP kabul edilemez. DNS/TLS
+cert/key/expiry/domain, preflight, HSTS/HTTPS redirect ve gerçek smoke
+zorunludur. TLS public `nginx-tls.conf` katmanında sonlandırılır; internal
+backend upstream HTTP'dir ve `application-prod.yml` bunu yansıtır.

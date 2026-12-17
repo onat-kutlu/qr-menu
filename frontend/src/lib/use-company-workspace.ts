@@ -8,13 +8,24 @@ export function useCompanyWorkspace() {
   const companiesQuery = useQuery({ queryKey: ['my-companies'], queryFn: getMyCompanies });
   const companies = companiesQuery.data || [];
   const membershipCompanies = session?.companies || [];
-  const [selectedCompanyId, setSelectedCompanyId] = useState<number | undefined>(membershipCompanies[0]?.id);
+  const storageKey = `qr-menu-selected-company:${session?.userId ?? 'anonymous'}`;
+  const [selectedCompanyId, setSelectedCompanyIdState] = useState<number | undefined>(() => {
+    const stored = localStorage.getItem(storageKey);
+    if (stored && Number.isFinite(Number(stored))) return Number(stored);
+    return membershipCompanies[0]?.id;
+  });
+  const setSelectedCompanyId = (companyId: number) => {
+    localStorage.setItem(storageKey, String(companyId));
+    setSelectedCompanyIdState(companyId);
+  };
 
   useEffect(() => {
     if (companies.length > 0 && !companies.some((company) => company.id === selectedCompanyId)) {
-      setSelectedCompanyId(companies[0].id);
+      const next = companies[0].id;
+      localStorage.setItem(storageKey, String(next));
+      setSelectedCompanyIdState(next);
     }
-  }, [companies, selectedCompanyId]);
+  }, [companies, selectedCompanyId, storageKey]);
 
   const restaurantsQuery = useQuery({
     queryKey: ['my-company-restaurants', selectedCompanyId],
@@ -22,7 +33,7 @@ export function useCompanyWorkspace() {
     enabled: Boolean(selectedCompanyId),
   });
   const selectedMembership = membershipCompanies.find((company) => company.id === selectedCompanyId);
-  const canManageCompany = session?.highestRole === 'ADMIN' || session?.highestRole === 'SUPER_ADMIN' || selectedMembership?.role === 'COMPANY_ADMIN';
+  const canManageCompany = selectedMembership?.role === 'COMPANY_ADMIN';
 
   return {
     companies,

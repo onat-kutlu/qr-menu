@@ -11,7 +11,6 @@ import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
-import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.multipart.MultipartFile;
 import org.springframework.web.bind.annotation.*;
 
@@ -49,13 +48,6 @@ public class RestaurantController {
         return ResponseEntity.ok(ApiResponse.success("Restaurant retrieved", restaurantService.getRestaurantById(restaurantId, userId)));
     }
 
-    @PostMapping("/{restaurantId}/approve")
-    @PreAuthorize("hasAnyRole('ADMIN', 'SUPER_ADMIN')")
-    public ResponseEntity<ApiResponse<RestaurantResponse>> approveRestaurant(@PathVariable Long restaurantId, Authentication authentication) {
-        Long userId = Long.parseLong(authentication.getName());
-        return ResponseEntity.ok(ApiResponse.success("Restaurant approved", restaurantService.approveRestaurant(restaurantId, userId)));
-    }
-
     @PostMapping("/{restaurantId}/slug-change")
     public ResponseEntity<ApiResponse<SlugChangeRequestResponse>> requestSlugChange(
             @PathVariable Long restaurantId,
@@ -63,15 +55,6 @@ public class RestaurantController {
             Authentication authentication) {
         Long userId = Long.parseLong(authentication.getName());
         return ResponseEntity.ok(ApiResponse.success("Slug change requested", restaurantService.requestSlugChange(restaurantId, request, userId)));
-    }
-
-    @PostMapping("/{restaurantId}/logo")
-    public ResponseEntity<ApiResponse<RestaurantResponse>> uploadLogo(
-            @PathVariable Long restaurantId,
-            @RequestParam String logoPath,
-            Authentication authentication) {
-        Long userId = Long.parseLong(authentication.getName());
-        return ResponseEntity.ok(ApiResponse.success("Logo uploaded", restaurantService.uploadLogo(restaurantId, logoPath, userId)));
     }
 
     @PostMapping(value = "/{restaurantId}/logo/upload", consumes = "multipart/form-data")

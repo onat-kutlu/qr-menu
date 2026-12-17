@@ -38,6 +38,20 @@ public enum UserRole {
     }
 
     /**
+     * Check if this role grants platform-wide authority.
+     */
+    public boolean isPlatformRole() {
+        return isAdmin();
+    }
+
+    /**
+     * Check if this role is valid for a company membership.
+     */
+    public boolean isCompanyRole() {
+        return this == COMPANY_ADMIN || this == COMPANY_USER;
+    }
+
+    /**
      * Check if this role is a company admin role.
      */
     public boolean isCompanyAdmin() {

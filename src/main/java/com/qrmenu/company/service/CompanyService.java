@@ -6,6 +6,7 @@ import com.qrmenu.auth.entity.CompanyUser;
 import com.qrmenu.auth.entity.User;
 import com.qrmenu.auth.repository.CompanyRepository;
 import com.qrmenu.auth.repository.CompanyUserRepository;
+import com.qrmenu.auth.repository.RestaurantUserRepository;
 import com.qrmenu.auth.repository.UserRepository;
 import com.qrmenu.common.enums.UserRole;
 import com.qrmenu.common.exception.BadRequestException;
@@ -23,6 +24,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 @Slf4j
@@ -33,6 +35,7 @@ public class CompanyService {
 
     private final CompanyRepository companyRepository;
     private final CompanyUserRepository companyUserRepository;
+    private final RestaurantUserRepository restaurantUserRepository;
     private final UserRepository userRepository;
     private final AuditService auditService;
     private final CompanyAccessValidator companyAccessValidator;
@@ -67,7 +70,9 @@ public class CompanyService {
                 .updatedAt(LocalDateTime.now())
                 .build();
         companyUserRepository.save(companyUser);
-        auditService.log(creator.getId(), creator.getEmail(), "CREATE_COMPANY", "Created company " + saved.getName(), "Company", saved.getId(), null, null);
+        auditService.logTransition(creator.getId(), creator.getEmail(), "CREATE_COMPANY",
+                "Created company " + saved.getName(), "Company", saved.getId(), null,
+                Map.of("status", saved.getStatus(), "slug", saved.getSlug()), Map.of(), null, null);
 
         return mapToResponse(saved);
     }
@@ -88,6 +93,9 @@ public class CompanyService {
     public void addUserToCompany(Long companyId, Long userId, UserRole role, Long currentUserId) {
         Company company = companyRepository.findById(companyId)
                 .orElseThrow(() -> new ResourceNotFoundException("Company not found"));
+        if (!company.isActive()) {
+            throw new ForbiddenException("Company is not active");
+        }
         User user = userRepository.findActiveById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found"));
 
@@ -97,9 +105,10 @@ public class CompanyService {
         }
 
         Optional<CompanyUser> current = companyUserRepository.findActiveByCompanyIdAndUserId(companyId, currentUserId);
-        if (current.isEmpty() || !canManageCompanyUsers(current.get().getRole())) {
+        if (current.isEmpty() || !current.get().isActive() || !canManageCompanyUsers(current.get().getRole())) {
             throw new ForbiddenException("Only admins can manage company users");
         }
+        validateCompanyMembershipRole(role);
 
         CompanyUser companyUser = CompanyUser.builder()
                 .company(company)
@@ -111,7 +120,10 @@ public class CompanyService {
                 .build();
 
         companyUserRepository.save(companyUser);
-        auditService.log(currentUserId, user.getEmail(), "ADD_USER_TO_COMPANY", "Added user to company", "Company", companyId, null, null);
+        auditService.logTransition(currentUserId, actorEmail(currentUserId), "ADD_USER_TO_COMPANY",
+                "Added user to company", "CompanyUser", companyUser.getId(),
+                Map.of("active", false), Map.of("active", true, "role", role),
+                Map.of("companyId", companyId, "subjectUserId", userId), null, null);
     }
 
         public UserResponse createCompanyUser(Long companyId, CreateCompanyUserRequest request, Long currentUserId) {
@@ -127,38 +139,57 @@ public class CompanyService {
         User saved = userRepository.save(user);
         companyUserRepository.save(CompanyUser.builder().company(company).user(saved)
             .role(UserRole.COMPANY_USER).isActive(true).createdAt(LocalDateTime.now()).updatedAt(LocalDateTime.now()).build());
-        auditService.log(currentUserId, actorEmail(currentUserId), "CREATE_COMPANY_USER",
-            "Created company user " + saved.getEmail(), "User", saved.getId(), null, null);
+        auditService.logTransition(currentUserId, actorEmail(currentUserId), "CREATE_COMPANY_USER",
+            "Created company user " + saved.getEmail(), "User", saved.getId(), null,
+                Map.of("active", true, "role", UserRole.COMPANY_USER),
+                Map.of("companyId", companyId), null, null);
         return mapUser(saved);
         }
 
         public List<UserResponse> getUsersByCompany(Long companyId, Long currentUserId) {
         companyAccessValidator.requireCompanyRead(currentUserId, companyId);
-        return companyUserRepository.findActiveByCompanyId(companyId).stream()
+        List<CompanyUser> memberships = companyAccessValidator.isPlatformAdmin(currentUserId)
+                ? companyUserRepository.findAllByCompanyId(companyId)
+                : companyUserRepository.findActiveByCompanyId(companyId);
+        return memberships.stream()
             .map(membership -> mapUser(membership.getUser())).toList();
         }
 
     public void removeUserFromCompany(Long companyId, Long userId, Long currentUserId) {
-        companyRepository.findById(companyId)
+        Company company = companyRepository.findById(companyId)
                 .orElseThrow(() -> new ResourceNotFoundException("Company not found"));
+        if (!company.isActive()) {
+            throw new ForbiddenException("Company is not active");
+        }
         User targetUser = userRepository.findActiveById(userId)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found"));
 
         Optional<CompanyUser> current = companyUserRepository.findActiveByCompanyIdAndUserId(companyId, currentUserId);
-        if (current.isEmpty() || !canManageCompanyUsers(current.get().getRole())) {
+        if (current.isEmpty() || !current.get().isActive() || !canManageCompanyUsers(current.get().getRole())) {
             throw new ForbiddenException("Only admins can manage company users");
         }
 
         CompanyUser membership = companyUserRepository.findActiveByCompanyIdAndUserId(companyId, userId)
+                .filter(CompanyUser::isActive)
                 .orElseThrow(() -> new ResourceNotFoundException("User is not associated with this company"));
 
         membership.deactivate();
         companyUserRepository.save(membership);
-        auditService.log(currentUserId, targetUser.getEmail(), "REMOVE_USER_FROM_COMPANY", "Removed user from company", "Company", companyId, null, null);
+        restaurantUserRepository.deactivateActiveByCompanyIdAndUserId(companyId, userId);
+        auditService.logTransition(currentUserId, actorEmail(currentUserId), "REMOVE_USER_FROM_COMPANY",
+                "Removed user from company", "CompanyUser", membership.getId(),
+                Map.of("active", true), Map.of("active", false),
+                Map.of("companyId", companyId, "subjectUserId", targetUser.getId()), null, null);
     }
 
     private boolean canManageCompanyUsers(UserRole role) {
-        return role.isAdmin() || role.isCompanyAdmin();
+        return role != null && role.isCompanyAdmin();
+    }
+
+    private void validateCompanyMembershipRole(UserRole role) {
+        if (role == null || !role.isCompanyRole()) {
+            throw new BadRequestException("Company membership role must be COMPANY_ADMIN or COMPANY_USER");
+        }
     }
 
     private String actorEmail(Long userId) {

@@ -1,72 +1,34 @@
-# Admin Paneli — Faz 4: React/Vite Frontend İskeleti ve Auth
+# Admin Paneli — Faz 4: Frontend İskele ve Auth
 
-## Amaç
+## Uygulama
 
-Admin panelinin TypeScript tabanlı frontend temelini, auth durumunu ve ortak UI altyapısını kurmak.
+- React 18, Vite 6, TypeScript 5.8, React Router 6.
+- React Query; Zustand `sessionStorage` auth state.
+- Axios same-origin `/api`, Authorization interceptor, 401'de session temizleme/login yönlendirme.
+- Platform routing `/dashboard...` `PlatformRoute`; company workspace `/dashboard/company...`.
 
-## Teknoloji
+## Oturum davranışı
 
-- React + Vite + TypeScript.
-- React Router.
-- Axios.
-- TanStack Query.
-- Zustand.
-- React Hook Form + Zod.
-- Tailwind CSS.
-- Vitest + Testing Library.
+- Login response içinde `token`, `highestRole`, company membership listesi bulunur.
+- `highestRole` UI convenience'dir; backend her istekte DB otoritesini çözer.
+- Logout sunucuya `/api/auth/logout` çağırır; response başarısız olsa da finally içinde session temizlenir.
+- Server logout tokenı Redis'ten siler/blacklist eder. Password change/reset tüm session'ları revoke eder.
 
-## Npm paketleri
+## Doğrulama
 
-Runtime:
-
-```text
-react react-dom react-router-dom axios @tanstack/react-query zustand
-react-hook-form zod @hookform/resolvers date-fns lucide-react sonner clsx tailwind-merge
+```bash
+cd frontend
+npm ci
+npm test -- --run
+npm run lint
+npm run build
 ```
 
-Dev:
+2026-12-16: 14 test dosyası / 34 test geçti, lint/type ve production build geçti. Gerçek login E2E Docker daemon olmadığı için **not executed**.
 
-```text
-vite typescript @vitejs/plugin-react tailwindcss postcss autoprefixer
-vitest jsdom @testing-library/react @testing-library/jest-dom @testing-library/user-event
-```
+## Kabul
 
-## Auth davranışı
-
-- Login `/api/auth/login` çağırır.
-- Token sessionStorage’da tutulur.
-- Axios her API isteğine `Authorization: Bearer ...` ekler.
-- 401 tokenı silip login sayfasına yönlendirir.
-- 403 kullanıcıya yetki mesajı gösterir.
-- Browser API tabanı default `/api` olur.
-
-## Beklenen yapı
-
-```text
-frontend/
-├── src/
-│   ├── app/
-│   ├── components/
-│   ├── features/
-│   ├── lib/
-│   ├── pages/
-│   └── main.tsx
-├── Dockerfile
-├── package.json
-└── .env.example
-```
-
-## Testler
-
-- Login form validation.
-- Token injection.
-- 401 logout.
-- Protected route.
-- Role-aware navigation.
-
-## Kabul kriterleri
-
-- [x] `npm run dev`/Vite runtime yapısı oluşturuldu.
-- [x] `npm run build` başarılı.
-- [x] Auth state sessionStorage üzerinden tutuluyor.
-- [x] Korumalı route anonim kullanıcıyı login’e yönlendiriyor.
+- [x] Public route login olmadan çalışır.
+- [x] Protected route anonim kullanıcıyı login'e, company kullanıcısını platform route'tan company dashboard'a yönlendirir.
+- [x] `SUPER_ADMIN`/`ADMIN` platform authority; membership company role UI seçimi için ayrı tutulur.
+- [ ] Browser session replay E2E yeniden çalıştırılmalı.

@@ -1,51 +1,31 @@
-# Admin Paneli — Faz 5: Dashboard ve Read-only Ekranlar
+# Admin Paneli — Faz 5: Dashboard ve Listeler
 
-## Amaç
+## Route'lar
 
-Admin API’lerinden gelen verileri manuel olarak incelenebilir, sayfalı ve filtrelenebilir ekranlara taşımak.
+Platform: `/dashboard`, `/dashboard/companies`, `/users`, `/restaurants`, `/approvals`, `/analytics`, `/audit`.
 
-## Sayfalar
+Company: `/dashboard/company`, `/users`, `/restaurants`, `/menus`, `/qr`.
 
-- Dashboard.
-- Şirketler.
-- Kullanıcılar.
-- Restoranlar.
-- Restoran approval talepleri.
-- PDF approval.
-- Slug değişiklikleri.
-- Audit logları.
-- Analytics özeti.
+## Gerçek API bağlantıları
 
-## Ortak bileşenler
+Dashboard; company/user/restaurant listeleri; restaurant/PDF approval; slug approval; audit; company users/assignments; menus ve QR ekranları API client üzerinden çalışır. Search/filter/pagination parametreleri ilgili admin endpointlere aktarılır.
 
-- DataTable.
-- Pagination.
-- Search ve filter bar.
-- Sortable header.
-- Status badge.
-- Loading, error ve empty state.
-- Detail drawer.
+Company workspace seçili company ID'yi kullanıcı bazlı localStorage'da tutar. Membership listesi session response'tan gelir; restaurant listesi seçilen şirket API'sinden yeniden çekilir.
 
-## Dashboard kartları
+## Görsel/read contract
 
-- Toplam firma.
-- Toplam restoran.
-- Aktif restoran.
-- Bekleyen restoran.
-- Bekleyen PDF.
-- Günlük landing view.
-- Günlük menu open.
-- En çok görüntülenen restoranlar.
-- Son audit kayıtları.
+- Platform rol gösteriminde yalnız `global_role` otoritedir; membership yokluğu platform adminini `COMPANY_USER` yapmaz.
+- PDF/restaurant response'ları opaque; `filePath` UI'ya gelmez.
+- Analytics sayfası günlük event summary ve top restaurant verisi gösterir.
+- `ResourceTable`, pagination, loading/error/empty state component testleri vardır.
 
-## Güvenlik
+## Evidence
 
-UI’da buton gizlemek yalnızca kullanıcı deneyimidir. API erişimi backend’de tekrar doğrulanır.
+34 frontend test geçti; frontend build/type gate geçti. Component testleri gerçek Docker backend yerine mocked API contract'ı doğrular. Browser UI smoke **not executed** (Docker daemon unavailable).
 
-## Kabul kriterleri
+## Kabul
 
-- [ ] Login sonrası dashboard açılır.
-- [ ] Tüm listeler pagination kullanır.
-- [ ] Filter/sort query parametreleri backend’e gider.
-- [ ] COMPANY_ADMIN yalnızca şirket scope’unu görür.
-- [ ] API 401/403/500 durumları okunabilir mesaj gösterir.
+- [x] Tüm mevcut ekranlar gerçek backend endpointlerine bağlıdır.
+- [x] Platform/company route ayrımı testlidir.
+- [x] Listelerde pagination/search/filter vardır.
+- [ ] E2E responsive/browser smoke açık.

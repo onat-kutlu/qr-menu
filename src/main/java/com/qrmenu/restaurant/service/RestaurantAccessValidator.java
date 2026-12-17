@@ -10,8 +10,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
 /**
- * Centralizes restaurant access checks. Restaurant-level permissions will be
- * added when the RestaurantUser model is introduced in phase 2.
+ * Centralizes company membership and restaurant-level authorization checks.
  */
 @Service
 @RequiredArgsConstructor
@@ -29,18 +28,26 @@ public class RestaurantAccessValidator {
         companyAccessValidator.requireCompanyRead(userId, companyId);
     }
 
+    public boolean isPlatformAdmin(Long userId) {
+        return companyAccessValidator.isPlatformAdmin(userId);
+    }
+
     public void requirePermission(Long userId, Restaurant restaurant, RestaurantPermission permission) {
         if (companyAccessValidator.isPlatformAdmin(userId)) {
             return;
         }
+        if (restaurant.getCompany() == null || !restaurant.getCompany().isActive()) {
+            throw new ForbiddenException("You do not have access to this restaurant");
+        }
         CompanyUser membership = companyUserRepository.findActiveByCompanyIdAndUserId(
                         restaurant.getCompany().getId(), userId)
+                .filter(CompanyUser::isActive)
                 .orElseThrow(() -> new ForbiddenException("You do not have access to this restaurant"));
         if (membership.getRole() != null && membership.getRole().isCompanyAdmin()) {
             return;
         }
         if (restaurantUserRepository.findActiveByRestaurantIdAndUserId(restaurant.getId(), userId)
-                .map(assignment -> assignment.hasPermission(permission.name()))
+                .map(assignment -> assignment.hasPermission(permission))
                 .orElse(false)) {
             return;
         }

@@ -2,6 +2,7 @@ import { Activity, Eye, MousePointerClick, TrendingUp } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { getDashboard } from '../lib/api-client';
 import { getStatusLabel, useLocale } from '../lib/i18n';
+import { calculateMenuOpenRate } from '../lib/types';
 
 export function AnalyticsPage() {
   const { locale, t } = useLocale();
@@ -13,7 +14,9 @@ export function AnalyticsPage() {
   const data = dashboard.data;
   const landingViews = data.todayLandingViews || 0;
   const menuOpens = data.todayMenuOpens || 0;
-  const openRate = landingViews > 0 ? Math.round((menuOpens / landingViews) * 100) : 0;
+  const openRate = Number.isFinite(data.todayMenuOpenRate)
+    ? Math.min(100, Math.max(0, data.todayMenuOpenRate ?? 0))
+    : calculateMenuOpenRate(landingViews, menuOpens);
   const maxViews = Math.max(...data.topRestaurants.map((restaurant) => restaurant.views), 1);
   const numberFormat = new Intl.NumberFormat(locale === 'tr' ? 'tr-TR' : 'en-US');
 

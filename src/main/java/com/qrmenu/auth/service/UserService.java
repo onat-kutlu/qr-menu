@@ -5,11 +5,14 @@ import com.qrmenu.auth.dto.UserResponse;
 import com.qrmenu.auth.entity.CompanyUser;
 import com.qrmenu.auth.entity.User;
 import com.qrmenu.auth.repository.CompanyUserRepository;
+import com.qrmenu.auth.repository.RestaurantUserRepository;
 import com.qrmenu.auth.repository.UserRepository;
+import com.qrmenu.audit.service.AuditService;
 import com.qrmenu.common.enums.UserRole;
 import com.qrmenu.common.exception.BadRequestException;
 import com.qrmenu.common.exception.ResourceNotFoundException;
 import com.qrmenu.common.exception.UnauthorizedException;
+import com.qrmenu.common.security.ActiveJwtSessionService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -18,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Map;
 
 /**
  * User management service.
@@ -36,7 +40,10 @@ public class UserService {
 
     private final UserRepository userRepository;
     private final CompanyUserRepository companyUserRepository;
+    private final RestaurantUserRepository restaurantUserRepository;
     private final PasswordEncoder passwordEncoder;
+    private final ActiveJwtSessionService activeJwtSessionService;
+    private final AuditService auditService;
 
     /**
      * Create a new user.
@@ -68,6 +75,10 @@ public class UserService {
                 .build();
 
         userRepository.save(user);
+        auditService.logTransition(user.getId(), user.getEmail(), "CREATE_USER",
+                "Registered user", "User", user.getId(), null,
+                Map.of("active", true, "emailVerified", false), Map.of("source", "self_registration"),
+                null, null);
         log.info("User created successfully: {} (ID: {})", request.getEmail(), user.getId());
 
         return mapToResponse(user);
@@ -124,6 +135,15 @@ public class UserService {
 
         user.setUpdatedAt(LocalDateTime.now());
         userRepository.save(user);
+        auditService.logTransition(userId, user.getEmail(), "UPDATE_USER_PROFILE",
+                "Updated user profile", "User", userId,
+                null, Map.of("profileUpdated", true),
+                Map.of("changedFields", java.util.List.of("firstName", "lastName", "phone").stream()
+                        .filter(field -> switch (field) {
+                            case "firstName" -> firstName != null && !firstName.isEmpty();
+                            case "lastName" -> lastName != null && !lastName.isEmpty();
+                            default -> phone != null && !phone.isEmpty();
+                        }).toList()), null, null);
 
         log.info("User profile updated: {}", userId);
         return mapToResponse(user);
@@ -149,6 +169,12 @@ public class UserService {
         user.setPasswordHash(passwordEncoder.encode(newPassword));
         user.setUpdatedAt(LocalDateTime.now());
         userRepository.save(user);
+        activeJwtSessionService.revokeAll(userId);
+        auditService.logTransition(userId, user.getEmail(), "CHANGE_PASSWORD",
+                "Changed password and revoked sessions", "User", userId,
+                Map.of("credentialVersion", "previous"),
+                Map.of("credentialVersion", "new"),
+                Map.of("sessionsRevoked", true), null, null);
 
         log.info("Password changed for user: {}", userId);
     }
@@ -167,9 +193,14 @@ public class UserService {
         userRepository.save(user);
 
         // Deactivate all company associations
-        List<CompanyUser> companyUsers = companyUserRepository.findActiveByUserId(userId);
+        List<CompanyUser> companyUsers = companyUserRepository.findAllByUserId(userId);
         companyUsers.forEach(CompanyUser::deactivate);
         companyUserRepository.saveAll(companyUsers);
+        restaurantUserRepository.deactivateActiveByUserId(userId);
+        auditService.logTransition(userId, user.getEmail(), "DEACTIVATE_USER",
+                "Deactivated user account", "User", userId,
+                Map.of("active", true), Map.of("active", false),
+                Map.of("subjectUserId", userId), null, null);
 
         log.info("User deactivated: {}", userId);
     }
@@ -183,6 +214,10 @@ public class UserService {
      * @throws BadRequestException if user is already in company
      */
     public void addUserToCompany(Long userId, Long companyId, UserRole role) {
+        if (role == null || !role.isCompanyRole()) {
+            throw new BadRequestException("Company membership role must be COMPANY_ADMIN or COMPANY_USER");
+        }
+
         // Check if relationship already exists
         if (companyUserRepository.findByCompanyIdAndUserId(companyId, userId).isPresent()) {
             throw new BadRequestException("User is already associated with this company");
@@ -205,6 +240,11 @@ public class UserService {
 
         companyUser.deactivate();
         companyUserRepository.save(companyUser);
+        restaurantUserRepository.deactivateActiveByCompanyIdAndUserId(companyId, userId);
+        auditService.logTransition(userId, companyUser.getUser().getEmail(), "REMOVE_USER_FROM_COMPANY",
+                "Removed user from company", "CompanyUser", companyUser.getId(),
+                Map.of("active", true), Map.of("active", false),
+                Map.of("companyId", companyId), null, null);
 
         log.info("User {} removed from company {}", userId, companyId);
     }

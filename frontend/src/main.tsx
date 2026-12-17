@@ -20,6 +20,7 @@ import { CompanyMenusPage } from './pages/CompanyMenusPage';
 import { CompanyQrPage } from './pages/CompanyQrPage';
 import { PublicLandingPage } from './pages/PublicLandingPage';
 import { AnalyticsPage } from './pages/AnalyticsPage';
+import { AuditPage } from './pages/AuditPage';
 import './index.css';
 import { LocaleProvider } from './lib/i18n';
 
@@ -48,6 +49,7 @@ ReactDOM.createRoot(document.getElementById('root')!).render(
                 <Route path="/dashboard/restaurants" element={<RestaurantsPage />} />
                 <Route path="/dashboard/approvals" element={<ApprovalsPage />} />
                 <Route path="/dashboard/analytics" element={<AnalyticsPage />} />
+                <Route path="/dashboard/audit" element={<AuditPage />} />
               </Route>
             </Route>
           </Route>

@@ -1,29 +1,25 @@
-# Faz 0 Test Dokümanı — Kararlar ve Mevcut Durum
+# Faz 0 Testi — Kararlar ve Mevcut Durum
 
-## Amaç
+## Executed static checks
 
-Roadmap, README, backend ve frontend kararlarının birbirleriyle çelişmediğini doğrulamak.
+- Route/role/storage behavior was reconciled against Java, React, Flyway and Docker files.
+- Frontend is React/Vite; API is same-origin `/api`.
+- Platform authority is `users.global_role`; company membership authority is `company_users.role`.
+- Public route is `/qr/menu/{slug}` and backend prefix is `/api`.
 
-## Kontroller
-
-- React + Vite + TypeScript kararı plan dokümanında ve frontend `package.json` içinde aynı.
-- Frontend ayrı Docker servisi olarak Compose’ta mevcut.
-- Browser API default’u `/api`.
-- Admin endpointleri `/api/admin/**` altında.
-- Global panel rolleri `ADMIN` ve `SUPER_ADMIN`.
-- `COMPANY_ADMIN` global admin panelinden ayrıdır.
-- Her plan fazı için test dokümanı mevcuttur.
-
-## Komutlar
+## Evidence
 
 ```bash
-find docs/admin-panel/test -type f | sort
-grep -R "React + Vite\|/api/admin\|sessionStorage" docs/admin-panel/plan frontend/package.json
+bash scripts/quality-gates.sh
+docker compose config --quiet
 ```
 
-## Kabul kriterleri
+2026-12-16: non-Docker gate passed. Backend reported 170 tests (168 executed, 2 Docker-skipped, 0 failure/error); frontend 34/34; build/type/lint passed.
 
-- [x] Teknik frontend kararı tekil.
-- [x] Docker topolojisi dokümante.
-- [x] Rol kapsamı dokümante.
-- [x] Faz 0-8 test dokümanları mevcut.
+## Result
+
+- [x] Architecture decision record
+- [x] Role separation
+- [x] Route contract
+- [x] Docker topology/static config
+- [ ] Docker daemon-dependent acceptance: **not executed**

@@ -54,11 +54,11 @@ public class Restaurant {
     @Builder.Default
     private RestaurantStatus status = RestaurantStatus.PENDING_APPROVAL;
 
-    @Column(name = "monthly_upload_quota", nullable = false)
+    @Transient
     @Builder.Default
     private Integer monthlyUploadQuota = 20;
 
-    @Column(name = "monthly_uploads_used", nullable = false)
+    @Transient
     @Builder.Default
     private Integer monthlyUploadsUsed = 0;
 

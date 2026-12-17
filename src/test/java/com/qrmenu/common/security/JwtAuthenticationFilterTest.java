@@ -21,6 +21,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.io.IOException;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
 
@@ -63,11 +64,8 @@ class JwtAuthenticationFilterTest {
         when(jwtTokenProvider.getUserIdFromToken("valid-token")).thenReturn(42L);
         when(redisTemplate.hasKey("token:blacklist:valid-token")).thenReturn(false);
         when(redisTemplate.hasKey("token:valid-token")).thenReturn(true);
-        when(userRepository.findActiveById(42L)).thenReturn(Optional.of(User.builder().id(42L).isActive(true).build()));
-        when(companyUserRepository.findActiveByUserId(42L)).thenReturn(List.of(CompanyUser.builder()
-            .user(User.builder().id(42L).build())
-            .company(Company.builder().id(1L).build())
-            .role(UserRole.ADMIN).isActive(true).build()));
+        when(userRepository.findActiveById(42L)).thenReturn(Optional.of(User.builder()
+                .id(42L).globalRole(UserRole.ADMIN).isActive(true).build()));
 
         filter.doFilter(request, response, chain);
 
@@ -75,6 +73,36 @@ class JwtAuthenticationFilterTest {
         assertEquals("42", authentication.getName());
         assertTrue(authentication.getAuthorities().stream()
                 .anyMatch(authority -> "ROLE_ADMIN".equals(authority.getAuthority())));
+    }
+
+    @Test
+    void shouldIgnorePlatformRoleFromCompanyMembership() throws ServletException, IOException {
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/admin/dashboard");
+        request.addHeader("Authorization", "Bearer invalid-membership-token");
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        FilterChain chain = (req, res) -> { };
+
+        when(jwtTokenProvider.validateToken("invalid-membership-token")).thenReturn(true);
+        when(jwtTokenProvider.getEmailFromToken("invalid-membership-token")).thenReturn("member@example.com");
+        when(jwtTokenProvider.getUserIdFromToken("invalid-membership-token")).thenReturn(42L);
+        when(redisTemplate.hasKey("token:blacklist:invalid-membership-token")).thenReturn(false);
+        when(userRepository.findActiveById(42L)).thenReturn(Optional.of(
+                User.builder().id(42L).isActive(true).build()));
+        when(companyUserRepository.findActiveByUserId(42L)).thenReturn(List.of(CompanyUser.builder()
+                .role(UserRole.SUPER_ADMIN).isActive(true).build()));
+
+        filter.doFilter(request, response, chain);
+
+        assertEquals(null, SecurityContextHolder.getContext().getAuthentication());
+    }
+
+    @Test
+    void shouldNotDeriveHighestRoleFromPlatformMembership() {
+        User user = User.builder().id(42L).companies(new HashSet<>()).build();
+        user.getCompanies().add(CompanyUser.builder().role(UserRole.ADMIN).build());
+        user.getCompanies().add(CompanyUser.builder().role(UserRole.COMPANY_ADMIN).build());
+
+        assertEquals(UserRole.COMPANY_ADMIN, user.getHighestRole());
     }
 
     @Test

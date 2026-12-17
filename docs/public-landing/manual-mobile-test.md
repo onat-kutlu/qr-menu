@@ -1,14 +1,17 @@
 # Public Landing Mobil Manuel Testi
 
-1. `http://localhost:8081/qr/menu/{slug}` açılır.
-2. Restoran adı ve adres görünür.
-3. Logo varsa logo, yoksa baş harf görünür.
-4. Telefon linkine dokunulur.
-5. LIVE dil seçenekleri kontrol edilir.
-6. Menü görüntüle butonuna dokunulur.
-7. PDF aynı sekmede browser PDF viewer’da açılır.
-8. 320x568, 375x667, 390x844, 430x932 ve 768x1024 viewportlerinde kontrol tekrarlanır.
-9. Sayfada yatay scroll olmadığı doğrulanır.
-10. Menü yok, restoran pasif ve bilinmeyen slug durumları kontrol edilir.
-11. Eski slug ile yeni restoran landing’i kontrol edilir.
-12. Browser Network panelinde metadata ve PDF endpointleri kontrol edilir.
+**Not executed on 2026-12-16:** Docker daemon unavailable. Every box is intentionally open.
+
+1. [ ] Start disposable Compose stack and open `/qr/menu/{activeSlug}`.
+2. [ ] 320–430 px widths: no horizontal overflow; restaurant/contact text wraps.
+3. [ ] Logo loads from opaque endpoint; initials fallback renders when absent.
+4. [ ] Only `LIVE` languages show.
+5. [ ] Menu link opens inline PDF in same tab with visit ID and no physical path.
+6. [ ] Historical slug redirects permanently and browser URL becomes canonical.
+7. [ ] Inactive/unknown restaurant and no-live-menu states are clear.
+8. [ ] Turkish/English UI switch works; file content/language are unchanged.
+9. [ ] Repeated same visit does not duplicate same event/restaurant/language/day.
+10. [ ] Network responses show public/PDF rate-limit behavior and no storage paths.
+11. [ ] Safari iPhone and Chrome Android smoke.
+
+MVP IP/HTTP only tests transport on a temporary mode. Production acceptance additionally requires real domain, TLS, HTTPS redirect/HSTS and VPS smoke.

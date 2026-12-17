@@ -22,7 +22,9 @@ public class CompanyAccessValidator {
             return;
         }
 
-        boolean member = companyUserRepository.findActiveByCompanyIdAndUserId(companyId, userId).isPresent();
+        boolean member = companyUserRepository.findActiveByCompanyIdAndUserId(companyId, userId)
+                .filter(CompanyUser::isActive)
+                .isPresent();
         if (!member) {
             throw new ForbiddenException("You do not have access to this company");
         }
@@ -34,6 +36,7 @@ public class CompanyAccessValidator {
         }
 
         CompanyUser membership = companyUserRepository.findActiveByCompanyIdAndUserId(companyId, userId)
+                .filter(CompanyUser::isActive)
                 .orElseThrow(() -> new ForbiddenException("You do not have access to this company"));
         if (membership.getRole() == null || !membership.getRole().isCompanyAdmin()) {
             throw new ForbiddenException("Company administrator access is required");
@@ -41,10 +44,8 @@ public class CompanyAccessValidator {
     }
 
     public boolean isPlatformAdmin(Long userId) {
-        if (userRepository.findActiveById(userId).map(user -> user.getGlobalRole() != null && user.getGlobalRole().isAdmin()).orElse(false)) {
-            return true;
-        }
-        return companyUserRepository.findActiveByUserId(userId).stream()
-                .anyMatch(membership -> membership.getRole() != null && membership.getRole().isAdmin());
+        return userRepository.findActiveById(userId)
+                .map(user -> user.getGlobalRole() != null && user.getGlobalRole().isPlatformRole())
+                .orElse(false);
     }
 }

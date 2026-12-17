@@ -1,22 +1,19 @@
 # Public Landing — Faz 3: Docker ve QR Routing
 
-## Routing
+Nginx routes:
 
-- `/qr/` → frontend SPA.
-- `/api/public/` → backend.
-- `/api/public/menus/**/pdf` → PDF binary response.
-- `/storage/` → public route yok.
+- `/api/` → backend, with a dedicated PDF regex location for transfer/concurrency limits.
+- `/qr/` → frontend SPA; page route is `/qr/menu/{slug}`.
+- `/` → frontend/admin SPA.
+- `/health` → Nginx local health.
 
-## Docker testleri
+QR generation returns a PNG data URL or SVG for relative content `/qr/menu/{slug}`. QR is restaurant-slug based, so publishing another PDF for the same slug/language does not require a new QR. Approved slug change retains old alias via permanent redirect.
 
-- Frontend image build.
-- `/qr/menu/demo` SPA fallback.
-- Browser refresh sonrası 404 olmaması.
-- API proxy’nin backend’e gitmesi.
-- PDF response’un HTML olmaması.
+## Check
 
-## Kabul
+```bash
+docker compose config --quiet
+docker compose up -d --build
+```
 
-- QR URL frontend landing’i açar.
-- Aynı-origin API kullanılır.
-- PDF endpointi frontend fallback’e düşmez.
+Static compose config passed. Runtime routing, PDF bandwidth/concurrency, browser landing and logo persistence were **SKIPPED (not passed)** on 2026-12-16 because the Docker daemon was unavailable.

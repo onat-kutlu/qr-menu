@@ -1,46 +1,28 @@
-# Faz 1 Test Dokümanı — Güvenlik ve Tenant İzolasyonu
+# Faz 1 Testi — Güvenlik ve Tenant İzolasyonu
 
-## Amaç
+## Automated evidence
 
-Kimlik, rol, şirket scope’u, restoran permission’ı, stateless token ve standart 401/403 davranışını doğrulamak.
+`ApiAuthorizationRoleMatrixTest` verifies 48 role/endpoint cases. Auth/JWT/Redis revocation, recovery, company access, restaurant permission and rate-limit suites passed in the 2026-12-16 Java 21 gate.
 
-## Otomatik testler
+Verified:
 
-```bash
-mvn -Dtest=JwtAuthenticationFilterTest,CompanyAccessValidatorTest,RestaurantAccessValidatorTest test
-```
+- Anonymous protected route → 401; wrong platform/company authority → 403.
+- `COMPANY_ADMIN`/`COMPANY_USER` membership cannot grant `ADMIN`/`SUPER_ADMIN`.
+- Platform role is read from `users.global_role`, not JWT role claims.
+- Company Admin sees full company restaurant scope; Company User requires `RestaurantUser` permission.
+- Logout revokes/blacklists the JWT; reset/change password revokes all user JWTs.
+- Rate-limit Redis outage returns 503.
 
-Kontroller:
+## Manual matrix
 
-- Redis’te aktif olmayan JWT kabul edilmez.
-- Blacklist’e alınan JWT kabul edilmez.
-- Pasif kullanıcı tokenı kabul edilmez.
-- Rol değişikliği sonraki request’te DB’den uygulanır.
-- Company admin başka şirkete erişemez.
-- Company user atanmadığı restorana erişemez.
-- Restaurant permission olmadan menu upload/read yapılamaz.
-- Platform admin approval işlemlerini yapabilir.
-- Yetki hataları 403 JSON response döndürür.
-- Actuator yalnızca `/actuator/health` üzerinden public’tir.
-- Refresh endpointi Redis’te aktif olmayan tokenı kabul etmez.
-- Global `SUPER_ADMIN` rolü company üyeliğinden bağımsız modellenir.
-- Company user restoran listesinde yalnızca atanmış restoranları görür.
-- Anonim protected request 401 JSON response döndürür.
+- `ADMIN`: platform read/approval; not Super Admin-only create/deactivate/member-role.
+- `SUPER_ADMIN`: all admin operations plus sensitive platform writes.
+- `COMPANY_ADMIN`: only membership company; can create/assign/upload/publish.
+- `COMPANY_USER`: only active restaurant assignment permissions.
 
-## Manuel test
+Manual browser role pass is **not executed**; Playwright was **SKIPPED (not passed)** because Docker was unavailable.
 
-1. Login olun ve tokenı kopyalayın.
-2. Logout yapın.
-3. Eski token ile `/api/admin/dashboard` çağırın; 401 bekleyin.
-4. Company user tokenı ile admin endpoint çağırın; 403 bekleyin.
-5. Company admin tokenı ile başka company id’si okuyun; 403 bekleyin.
-6. Kullanıcıyı DB’de pasifleştirip aynı tokenı tekrar kullanın; 401 bekleyin.
-7. Admin endpointinde `Authorization` header olmadan çağrı yapın.
+## Result
 
-## Kabul kriterleri
-
-- [x] Server session kullanılmıyor; `STATELESS`.
-- [x] Redis aktif-token kontrolü mevcut.
-- [x] Current role DB üyeliklerinden hesaplanıyor.
-- [x] Tenant ve restoran permission kontrolü mevcut.
-- [x] 401/403 response formatı standart.
+- [x] Automated role matrix and security suites.
+- [ ] Browser/E2E role smoke.

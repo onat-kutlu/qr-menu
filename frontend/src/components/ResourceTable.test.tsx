@@ -7,7 +7,8 @@ import { LocaleProvider } from '../lib/i18n';
 describe('ResourceTable primitives', () => {
   it('renders empty state when there are no records', () => {
     render(<LocaleProvider><ResourceTable headers={['Name', 'Status']} empty>Record</ResourceTable></LocaleProvider>);
-    expect(screen.getByText('No records found.')).toBeInTheDocument();
+    expect(screen.getByRole('status', { name: '' })).toHaveTextContent('No records found.');
+    expect(screen.getByRole('region', { name: 'Scrollable table' })).toHaveAttribute('tabindex', '0');
   });
 
   it('moves to the next page when enabled', async () => {

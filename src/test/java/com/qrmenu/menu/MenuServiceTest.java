@@ -10,12 +10,16 @@ import com.qrmenu.auth.repository.PdfRejectionReasonRepository;
 import com.qrmenu.auth.repository.UserRepository;
 import com.qrmenu.common.exception.BadRequestException;
 import com.qrmenu.common.exception.ForbiddenException;
+import com.qrmenu.auth.entity.PdfRejectionReason;
 import com.qrmenu.menu.dto.MenuVersionResponse;
-import com.qrmenu.menu.dto.UploadMenuRequest;
+import com.qrmenu.menu.dto.RejectMenuRequest;
 import com.qrmenu.menu.repository.MenuVersionRepository;
+import com.qrmenu.menu.repository.MenuUploadLimitRepository;
+import com.qrmenu.auth.entity.MenuUploadLimit;
 import com.qrmenu.menu.service.MenuService;
 import com.qrmenu.restaurant.repository.RestaurantRepository;
 import com.qrmenu.restaurant.service.RestaurantAccessValidator;
+import com.qrmenu.storage.service.LocalFileStorageService;
 import com.qrmenu.storage.service.PdfValidationService;
 import com.qrmenu.storage.service.StoragePathValidator;
 import org.junit.jupiter.api.BeforeEach;
@@ -24,16 +28,17 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.mock.web.MockMultipartFile;
 
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDateTime;
+import java.time.LocalDate;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -66,10 +71,20 @@ class MenuServiceTest {
         @Mock
         private PdfValidationService pdfValidationService;
 
+        @Mock
+        private LocalFileStorageService localFileStorageService;
+
+        @Mock
+        private MenuUploadLimitRepository menuUploadLimitRepository;
+
+        private MenuUploadLimit uploadLimit;
+
         @BeforeEach
         void configureStorageMocks() {
-                org.mockito.Mockito.lenient().when(storagePathValidator.resolve(any(String.class)))
-                        .thenAnswer(invocation -> Path.of((String) invocation.getArgument(0)));
+                org.mockito.Mockito.lenient().when(storagePathValidator.resolveMenu(
+                                any(String.class), any(Long.class), any(String.class)))
+                        .thenAnswer(invocation -> Path.of("target", "secure-upload-tests",
+                                invocation.getArgument(0, String.class)));
         }
 
     @InjectMocks
@@ -88,10 +103,10 @@ class MenuServiceTest {
                 .createdAt(LocalDateTime.now())
                 .updatedAt(LocalDateTime.now())
                 .build();
-
         restaurant = Restaurant.builder()
                 .id(10L)
-                .company(Company.builder().id(3L).name("Acme").slug("acme").build())
+                .company(Company.builder().id(3L).name("Acme").slug("acme")
+                        .status(Company.CompanyStatus.ACTIVE).build())
                 .name("Sunset Cafe")
                 .slug("sunset-cafe")
                 .status(Restaurant.RestaurantStatus.ACTIVE)
@@ -99,96 +114,74 @@ class MenuServiceTest {
                 .createdAt(LocalDateTime.now())
                 .updatedAt(LocalDateTime.now())
                 .build();
+        org.mockito.Mockito.lenient().when(restaurantRepository.findByIdForUpdate(10L))
+                .thenReturn(Optional.of(restaurant));
+        uploadLimit = MenuUploadLimit.builder()
+                .id(5L)
+                .restaurant(restaurant)
+                .monthlyQuota(20)
+                .uploadsUsedThisMonth(0)
+                .periodStart(LocalDate.now().withDayOfMonth(1))
+                .build();
+        lenient().when(menuUploadLimitRepository.findByRestaurantIdForUpdate(10L))
+                .thenReturn(Optional.of(uploadLimit));
+        lenient().when(menuUploadLimitRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
     }
 
     @Test
-    void shouldUploadMenuForCompanyAdmin() throws Exception {
-        Path tempFile = Files.createTempFile("menu", ".pdf");
-        Files.writeString(tempFile, "%PDF-1.4\n", StandardCharsets.UTF_8);
+    void shouldUploadMenuForCompanyAdmin() {
+        MockMultipartFile file = pdfFile("menu.pdf");
+        Path storageKey = Path.of("menus", "private", "10", "tr", "generated.pdf");
 
-        UploadMenuRequest request = UploadMenuRequest.builder()
-                .restaurantId(10L)
-                .language("tr")
-                .filePath(tempFile.toString())
-                .fileSizeBytes(2048L)
-                .fileHash("abc123")
-                .pageCount(3)
-                .build();
-
-        when(restaurantRepository.findById(10L)).thenReturn(Optional.of(restaurant));
         when(userRepository.findActiveById(1L)).thenReturn(Optional.of(admin));
+        when(localFileStorageService.savePrivatePdf(file, 10L, "TR")).thenReturn(storageKey);
         when(pdfValidationService.validate(any())).thenReturn(new PdfValidationService.ValidationResult(2048L, 3, "abc123"));
-        when(menuVersionRepository.findByRestaurantId(10L)).thenReturn(java.util.List.of());
-        when(menuVersionRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+        when(menuVersionRepository.saveAndFlush(any())).thenAnswer(invocation -> invocation.getArgument(0));
 
-        MenuVersionResponse response = menuService.uploadMenu(request, 1L);
+        MenuVersionResponse response = menuService.uploadMenu(file, 10L, "tr", 1L);
 
         assertEquals("PENDING_APPROVAL", response.getStatus());
         assertEquals(1, response.getVersionNumber());
+        org.mockito.Mockito.verify(menuVersionRepository).saveAndFlush(
+                org.mockito.ArgumentMatchers.argThat(menu ->
+                        storageKey.toString().equals(menu.getFilePath())
+                                && "abc123".equals(menu.getFileHash())));
     }
 
     @Test
     void shouldRejectNonAdminUpload() {
-        UploadMenuRequest request = UploadMenuRequest.builder()
-                .restaurantId(10L)
-                .language("en")
-                .filePath("/storage/menus/private/10/en/1/menu.pdf")
-                .fileSizeBytes(2048L)
-                .fileHash("def456")
-                .pageCount(2)
-                .build();
-
-        when(restaurantRepository.findById(10L)).thenReturn(Optional.of(restaurant));
         when(userRepository.findActiveById(1L)).thenReturn(Optional.of(admin));
         org.mockito.Mockito.doThrow(new com.qrmenu.common.exception.ForbiddenException("permission required"))
                 .when(restaurantAccessValidator).requirePermission(any(), any(), any());
 
-        assertThrows(ForbiddenException.class, () -> menuService.uploadMenu(request, 1L));
+        assertThrows(ForbiddenException.class,
+                () -> menuService.uploadMenu(pdfFile("menu.pdf"), 10L, "en", 1L));
+        org.mockito.Mockito.verifyNoInteractions(localFileStorageService);
     }
 
     @Test
-    void shouldRejectDuplicatePdfHash() throws Exception {
-        Path tempFile = Files.createTempFile("menu", ".pdf");
-        Files.writeString(tempFile, "%PDF-1.4\n", StandardCharsets.UTF_8);
+    void shouldRejectDuplicatePdfHash() {
+        MockMultipartFile file = pdfFile("duplicate.pdf");
+        Path storageKey = Path.of("menus", "private", "10", "tr", "generated.pdf");
 
-        UploadMenuRequest request = UploadMenuRequest.builder()
-                .restaurantId(10L)
-                .language("tr")
-                .filePath(tempFile.toString())
-                .fileSizeBytes(2048L)
-                .fileHash("duplicate-hash")
-                .pageCount(1)
-                .build();
-
-        when(restaurantRepository.findById(10L)).thenReturn(Optional.of(restaurant));
         when(userRepository.findActiveById(1L)).thenReturn(Optional.of(admin));
+        when(localFileStorageService.savePrivatePdf(file, 10L, "TR")).thenReturn(storageKey);
         when(pdfValidationService.validate(any())).thenReturn(new PdfValidationService.ValidationResult(2048L, 1, "duplicate-hash"));
         when(menuVersionRepository.existsByRestaurantIdAndFileHash(10L, "duplicate-hash")).thenReturn(true);
 
-        assertThrows(BadRequestException.class, () -> menuService.uploadMenu(request, 1L));
+        assertThrows(BadRequestException.class, () -> menuService.uploadMenu(file, 10L, "tr", 1L));
+        org.mockito.Mockito.verify(localFileStorageService).deletePrivatePdf(storageKey, 10L, "TR");
     }
 
     @Test
-    void shouldRejectWhenQuotaExceeded() throws Exception {
-        Path tempFile = Files.createTempFile("menu", ".pdf");
-        Files.writeString(tempFile, "%PDF-1.4\n", StandardCharsets.UTF_8);
+    void shouldRejectWhenQuotaExceeded() {
+        uploadLimit.setMonthlyQuota(1);
+        uploadLimit.setUploadsUsedThisMonth(1);
 
-        restaurant.setMonthlyUploadQuota(1);
-        restaurant.setMonthlyUploadsUsed(1);
-
-        UploadMenuRequest request = UploadMenuRequest.builder()
-                .restaurantId(10L)
-                .language("en")
-                .filePath(tempFile.toString())
-                .fileSizeBytes(2048L)
-                .fileHash("quota-hash")
-                .pageCount(1)
-                .build();
-
-        when(restaurantRepository.findById(10L)).thenReturn(Optional.of(restaurant));
         when(userRepository.findActiveById(1L)).thenReturn(Optional.of(admin));
-        when(pdfValidationService.validate(any())).thenReturn(new PdfValidationService.ValidationResult(2048L, 1, "quota-hash"));
-        assertThrows(BadRequestException.class, () -> menuService.uploadMenu(request, 1L));
+        assertThrows(BadRequestException.class,
+                () -> menuService.uploadMenu(pdfFile("menu.pdf"), 10L, "en", 1L));
+        org.mockito.Mockito.verifyNoInteractions(localFileStorageService);
     }
 
         @Test
@@ -214,7 +207,7 @@ class MenuServiceTest {
 
                 when(userRepository.findActiveById(1L)).thenReturn(Optional.of(admin));
                 when(companyUserRepository.isAdminInCompany(1L, 3L)).thenReturn(true);
-                when(menuVersionRepository.findById(21L)).thenReturn(Optional.of(nextMenu));
+                when(menuVersionRepository.findByIdForUpdate(21L)).thenReturn(Optional.of(nextMenu));
                 when(menuVersionRepository.findAllLiveByRestaurantAndLanguage(restaurant, MenuVersion.Language.TR))
                                 .thenReturn(java.util.List.of(previousLive));
                 when(menuVersionRepository.save(any(MenuVersion.class))).thenAnswer(invocation -> invocation.getArgument(0));
@@ -241,8 +234,132 @@ class MenuServiceTest {
 
                 when(userRepository.findActiveById(1L)).thenReturn(Optional.of(admin));
                 when(companyUserRepository.isAdminInCompany(1L, 3L)).thenReturn(true);
-                when(menuVersionRepository.findById(22L)).thenReturn(Optional.of(pendingMenu));
+                when(menuVersionRepository.findByIdForUpdate(22L)).thenReturn(Optional.of(pendingMenu));
 
                 assertThrows(BadRequestException.class, () -> menuService.publishMenu(22L, 1L));
+        }
+
+        @Test
+        void shouldRejectCompanyAdminPublishingForInactiveCompany() {
+                restaurant.getCompany().setStatus(Company.CompanyStatus.INACTIVE);
+                MenuVersion approvedMenu = MenuVersion.builder()
+                                .id(23L)
+                                .restaurant(restaurant)
+                                .language(MenuVersion.Language.EN)
+                                .status(MenuVersion.PdfStatus.APPROVED)
+                                .isLive(false)
+                                .versionNumber(1)
+                                .createdBy(admin)
+                                .build();
+
+                when(userRepository.findActiveById(1L)).thenReturn(Optional.of(admin));
+                when(menuVersionRepository.findByIdForUpdate(23L)).thenReturn(Optional.of(approvedMenu));
+
+                assertThrows(ForbiddenException.class, () -> menuService.publishMenu(23L, 1L));
+        }
+
+        @Test
+        void shouldApproveOnlyPendingMenuAndRejectRepeatApproval() {
+                admin.setGlobalRole(com.qrmenu.common.enums.UserRole.ADMIN);
+                MenuVersion menu = pendingMenu(24L, MenuVersion.Language.EN);
+                when(userRepository.findActiveById(1L)).thenReturn(Optional.of(admin));
+                when(menuVersionRepository.findByIdForUpdate(24L)).thenReturn(Optional.of(menu));
+                when(menuVersionRepository.save(any(MenuVersion.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+                MenuVersionResponse response = menuService.approveMenu(24L, 1L);
+
+                assertEquals("APPROVED", response.getStatus());
+                assertEquals(false, response.getIsLive());
+                assertThrows(BadRequestException.class, () -> menuService.approveMenu(24L, 1L));
+        }
+
+        @Test
+        void shouldRejectOnlyPendingMenuAndRejectLiveMenu() {
+                admin.setGlobalRole(com.qrmenu.common.enums.UserRole.ADMIN);
+                MenuVersion liveMenu = pendingMenu(25L, MenuVersion.Language.EN);
+                liveMenu.setStatus(MenuVersion.PdfStatus.LIVE);
+                liveMenu.setIsLive(true);
+                when(userRepository.findActiveById(1L)).thenReturn(Optional.of(admin));
+                when(menuVersionRepository.findByIdForUpdate(25L)).thenReturn(Optional.of(liveMenu));
+
+                assertThrows(BadRequestException.class, () -> menuService.rejectMenu(
+                        25L,
+                        RejectMenuRequest.builder()
+                                .category(PdfRejectionReason.Category.OTHER)
+                                .reason("invalid transition")
+                                .build(),
+                        1L));
+        }
+
+        @Test
+        void shouldRejectPendingMenuAndRejectRepeat() {
+                admin.setGlobalRole(com.qrmenu.common.enums.UserRole.ADMIN);
+                MenuVersion pendingMenu = pendingMenu(27L, MenuVersion.Language.FR);
+                pendingMenu.setQuotaPeriodStart(uploadLimit.getPeriodStart());
+                uploadLimit.setUploadsUsedThisMonth(1);
+                when(userRepository.findActiveById(1L)).thenReturn(Optional.of(admin));
+                when(menuVersionRepository.findByIdForUpdate(27L)).thenReturn(Optional.of(pendingMenu));
+                when(menuVersionRepository.save(any(MenuVersion.class))).thenAnswer(invocation -> invocation.getArgument(0));
+                RejectMenuRequest request = RejectMenuRequest.builder()
+                                .category(PdfRejectionReason.Category.POLICY_VIOLATION)
+                                .reason("not allowed")
+                                .build();
+
+                MenuVersionResponse response = menuService.rejectMenu(27L, request, 1L);
+
+                assertEquals("REJECTED", response.getStatus());
+                assertEquals(false, response.getIsLive());
+                assertEquals(0, uploadLimit.getUploadsUsedThisMonth());
+                assertThrows(BadRequestException.class, () -> menuService.rejectMenu(27L, request, 1L));
+                assertEquals(0, uploadLimit.getUploadsUsedThisMonth());
+        }
+
+        @Test
+        void shouldRejectRepeatPublishAfterMenuBecomesLive() {
+                admin.setGlobalRole(com.qrmenu.common.enums.UserRole.ADMIN);
+                MenuVersion approvedMenu = pendingMenu(26L, MenuVersion.Language.DE);
+                approvedMenu.setStatus(MenuVersion.PdfStatus.APPROVED);
+                when(userRepository.findActiveById(1L)).thenReturn(Optional.of(admin));
+                when(menuVersionRepository.findByIdForUpdate(26L)).thenReturn(Optional.of(approvedMenu));
+                when(menuVersionRepository.save(any(MenuVersion.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+                menuService.publishMenu(26L, 1L);
+
+                assertThrows(BadRequestException.class, () -> menuService.publishMenu(26L, 1L));
+        }
+
+        @Test
+        void shouldRejectAdminPreviewOfKnownForeignRestaurantPdfPath() {
+                admin.setGlobalRole(com.qrmenu.common.enums.UserRole.ADMIN);
+                String foreignPath = "menus/private/99/tr/foreign.pdf";
+                MenuVersion menu = MenuVersion.builder()
+                                .id(30L)
+                                .restaurant(restaurant)
+                                .language(MenuVersion.Language.TR)
+                                .filePath(foreignPath)
+                                .build();
+                when(userRepository.findActiveById(1L)).thenReturn(Optional.of(admin));
+                when(menuVersionRepository.findById(30L)).thenReturn(Optional.of(menu));
+                when(storagePathValidator.resolveMenu(foreignPath, 10L, "TR"))
+                                .thenThrow(new BadRequestException("foreign restaurant path"));
+
+                assertThrows(BadRequestException.class, () -> menuService.getPreviewPath(30L, 1L));
+        }
+
+        private MenuVersion pendingMenu(Long id, MenuVersion.Language language) {
+                return MenuVersion.builder()
+                                .id(id)
+                                .restaurant(restaurant)
+                                .language(language)
+                                .status(MenuVersion.PdfStatus.PENDING_APPROVAL)
+                                .isLive(false)
+                                .versionNumber(1)
+                                .createdBy(admin)
+                                .build();
+        }
+
+        private MockMultipartFile pdfFile(String name) {
+                return new MockMultipartFile("file", name, "application/pdf", "%PDF-1.4\n".getBytes(
+                        java.nio.charset.StandardCharsets.US_ASCII));
         }
 }

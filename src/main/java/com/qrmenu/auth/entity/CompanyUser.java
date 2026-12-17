@@ -69,14 +69,19 @@ public class CompanyUser {
      * Check if this association is active.
      */
     public boolean isActive() {
-        return isActive && user.getIsActive() && company.isActive();
+        return Boolean.TRUE.equals(isActive)
+                && user != null
+                && Boolean.TRUE.equals(user.getIsActive())
+                && !user.isDeleted()
+                && company != null
+                && company.isActive();
     }
 
     /**
      * Check if user has admin role in this company.
      */
     public boolean isAdmin() {
-        return role.isAdmin() || role.isCompanyAdmin();
+        return role != null && role.isCompanyAdmin();
     }
 
     /**

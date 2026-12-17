@@ -1,30 +1,28 @@
 # Public Landing — Faz 0: Sözleşme ve Kararlar
 
-## Amaç
+## Public contract
 
-QR okutulduğunda açılacak public mobil landing ve PDF akışının backend/frontend sözleşmesini kesinleştirmek.
+- Page: `GET /qr/menu/{slug}`.
+- Metadata: `GET /api/public/menus/{slug}?visitId=...`.
+- Open metadata: `GET /api/public/menus/{slug}/open?lang=xx&visitId=...`.
+- PDF stream: `GET /api/public/menus/{slug}/pdf?lang=xx&visitId=...`.
+- Logo: `GET /api/public/menus/{slug}/logo`.
 
-## Kararlar
+`ACTIVE` restaurant + active company + existing `LIVE` menu file is required. Metadata exposes only business fields and opaque URLs. There is no physical `filePath`.
 
-- Route: `/qr/menu/{restaurantSlug}`.
-- Landing metadata: `GET /api/public/menus/{slug}?visitId=...`.
-- Yalnızca LIVE diller gösterilir.
-- PDF aynı sekmede browser native PDF viewer’da açılır.
-- PDF endpointi: `GET /api/public/menus/{slug}/pdf?lang=tr&visitId=...`.
-- PDF response `application/pdf`, `Content-Disposition: inline` döner.
-- Logo yoksa restoran adının baş harfi gösterilir.
-- `/storage/**` public statik route olarak açılmaz.
-- `LANDING_VIEW` metadata çağrısında, `MENU_OPEN` başarılı PDF çağrısında yazılır.
+## Slug
 
-## Mevcut kodla hizalama
+`restaurant_slugs` is authoritative. Historical slug is retained permanently and redirects to canonical: metadata/logo 301, open/pdf 308. Query string is preserved.
 
-- Public API zaten `/api/public/menus/**` altında bulunur.
-- Frontend route’u `/qr/menu/:slug` olarak eklenir.
-- Nginx `/qr/` isteklerini frontend’e, `/api/public/` isteklerini backend’e yönlendirir.
+## PDF
 
-## Kabul
+Frontend language links use direct `/pdf`; `/open` remains a compatible JSON metadata endpoint. PDF is inline, `application/pdf`, `Content-Disposition: inline`, `Cache-Control: private, no-store`.
 
-- [x] PDF açılış davranışı seçildi.
-- [x] LIVE dil politikası seçildi.
-- [x] Logo fallback seçildi.
-- [x] PDF dosya erişim modeli seçildi.
+## Analytics
+
+Browser `visitId` in localStorage deduplicates same event/restaurant/language/calendar-day. Missing `visitId` does not deduplicate. IP is stored only as SHA-256 hash.
+
+## Status
+
+- [x] Contract implemented and covered by controller/service/component tests.
+- [ ] Browser/Compose run not executed; Docker unavailable on 2026-12-16.

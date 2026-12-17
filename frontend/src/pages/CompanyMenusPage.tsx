@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { getApiErrorMessage, getMenusForRestaurant, publishMenu, uploadMenuFile } from '../lib/api-client';
-import { useAuthStore } from '../lib/auth-store';
 import { getStatusLabel, useLocale } from '../lib/i18n';
 import { useCompanyWorkspace } from '../lib/use-company-workspace';
 import { ResourceTable } from '../components/ResourceTable';
@@ -9,8 +8,8 @@ import { toast } from 'sonner';
 
 export function CompanyMenusPage() {
   const { t } = useLocale();
-  const canUpload = useAuthStore((state) => state.session?.highestRole === 'COMPANY_ADMIN' || state.session?.highestRole === 'COMPANY_USER');
   const workspace = useCompanyWorkspace();
+  const canUpload = workspace.selectedMembership?.role === 'COMPANY_ADMIN' || workspace.selectedMembership?.role === 'COMPANY_USER';
   const [selectedRestaurantId, setSelectedRestaurantId] = useState<number>();
   const [language, setLanguage] = useState('tr');
   const [file, setFile] = useState<File | null>(null);

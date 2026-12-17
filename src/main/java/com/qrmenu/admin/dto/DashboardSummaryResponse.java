@@ -20,6 +20,7 @@ public class DashboardSummaryResponse {
     private long pendingMenus;
     private long todayLandingViews;
     private long todayMenuOpens;
+    private double todayMenuOpenRate;
     private List<TopRestaurantStat> topRestaurants;
     private List<AuditLogSummary> auditLogs;
 

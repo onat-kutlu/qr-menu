@@ -24,10 +24,7 @@ logging:
 server:
   port: 8080
   ssl:
-    enabled: true
-    key-store: ${SSL_KEYSTORE_PATH}
-    key-store-password: ${SSL_KEYSTORE_PASSWORD}
-    key-store-type: PKCS12
+    enabled: false
 
 management:
   endpoints:
