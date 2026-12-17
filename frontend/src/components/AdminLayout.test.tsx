@@ -38,6 +38,13 @@ describe('AdminLayout logout', () => {
     expect(sessionStorage.getItem('qr-menu-admin-auth')).toBeNull();
   });
 
+  it('keeps the version footer in the layout flow below page content', () => {
+    renderLayout();
+    const footer = screen.getByRole('contentinfo');
+    expect(footer).toHaveTextContent('v0.0.1');
+    expect(footer).not.toHaveClass('fixed', 'absolute');
+  });
+
   it('clears local state even when server logout fails', async () => {
     vi.mocked(logout).mockRejectedValue(new Error('network unavailable'));
     const user = userEvent.setup();

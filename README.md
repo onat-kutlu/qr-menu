@@ -22,13 +22,14 @@ docker compose config --quiet
 docker compose up -d --build
 ```
 
-Varsayılan geçici MVP portları:
+Yerel geliştirme varsayılanları:
 
 - Backend: `http://127.0.0.1:8080`
 - Frontend container: `http://localhost:3000`
-- Nginx giriş noktası: `http://localhost:8081`
+- Local Nginx override: `http://localhost:8081` (`.env` ile değiştirilir)
+- Güncel VPS giriş noktası: `http://PUBLIC_HOST/` üzerinde port **80**; 8081 güncel deployment portu değildir.
 
-Kontroller:
+Yerel şablon kontrolleri:
 
 ```bash
 curl http://localhost:8081/health
@@ -36,7 +37,7 @@ curl http://localhost:8080/api/health
 curl http://localhost:8080/actuator/health
 ```
 
-`DEPLOY_MODE=temporary-ip-http` yalnızca açıkça etiketlenmiş MVP/IP testi içindir. `preprod` ve `prod` için DNS adı, HTTPS, sertifika, TLS Nginx yapılandırması ve preflight zorunludur; ayrıntı: [docs/backup-and-deploy.md](docs/backup-and-deploy.md).
+Güncel canlı deploy tek kaynağı [docs/deployment-runbook.md](docs/deployment-runbook.md)'tir. Mevcut IP/HTTP MVP modu public port **80** kullanır; **8081 güncel değildir**. `preprod` ve `prod` DNS adı, HTTPS, sertifika, TLS Nginx yapılandırması ve preflight zorunludur.
 
 ## Rol modeli
 
@@ -109,6 +110,17 @@ Pagination cevapları `items`, `page`, `size`, `totalElements`, `totalPages`, `f
 
 Başarılı login/logout, başarısız login, şirket/kullanıcı/restoran ataması, restoran/PDF/slug durum değişiklikleri, upload/publish/logo ve password işlemleri DB `audit_logs` kaydı ile izlenir. Ayrıntılar yapılandırılmış `oldState/newState/metadata` içerir; password/token/secret alanları redakte edilir. `storage/logs/audit.log` ayrıca yalnız local/MVP profile'ında operasyonel log görünürlüğü sağlar.
 
+## Frontend release sürümü
+
+Frontend sürümünün tek kaynağı `frontend/package.json` içindeki `version` alanıdır (`0.0.1` ile başlar). Vite bu değeri `__APP_VERSION__` build-time sabitine çevirir; footer'a aynı sabit basılır. Frontend kodu veya UI dokümantasyonu değiştiren **her geliştirme**, release öncesi en az patch artırmalıdır:
+
+```bash
+cd frontend
+npm version patch --no-git-tag-version
+```
+
+Bir sonraki küçük release `0.0.2` olmalıdır. Manifest ile `package-lock.json` birlikte commit edilir; sürüm bağımsız bir ikinci dosyada kopyalanmaz.
+
 ## Kalite kapıları
 
 ```bash
@@ -137,7 +149,7 @@ npm run test:e2e
 - Flyway migration'ları uygulama başlangıcında çalışır (`V001`–`V014`).
 - Backup: `bash scripts/backup-db.sh`
 - Restore: `bash scripts/restore-db.sh <yedek.sql.gz>`
-- Deploy: `.github/workflows/deploy.yml`, production GitHub Environment ve `main` korumaları.
+- Deploy: `.github/workflows/deploy.yml`, production GitHub Environment ve `main` korumaları. Komutlar ve rollback: [deployment runbook](docs/deployment-runbook.md).
 - Detaylı iş kuralları: [docs/business/qr-menu-business-handbook.md](docs/business/qr-menu-business-handbook.md)
 - Yol haritası ve future scope: [qr_menu_project_roadmap.md](qr_menu_project_roadmap.md)
 - Admin kabul kayıtları: [docs/admin-panel](docs/admin-panel)

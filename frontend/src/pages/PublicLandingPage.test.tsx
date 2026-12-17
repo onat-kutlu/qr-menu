@@ -56,6 +56,7 @@ describe('PublicLandingPage', () => {
     const main = (await screen.findByRole('heading', { name: 'Sunset Cafe' })).closest('main');
     expect(main).toHaveClass('overflow-x-clip');
     expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(width);
+    expect(screen.getByRole('contentinfo')).toHaveTextContent('v0.0.1');
   });
 
   it('replaces a legacy slug with the server canonical public URL', async () => {

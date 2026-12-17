@@ -4,6 +4,7 @@ import { useParams } from 'react-router-dom';
 import { getApiErrorMessage, getPublicRestaurant } from '../lib/api-client';
 import { LanguageSwitcher, useLocale } from '../lib/i18n';
 import { useEffect, useMemo } from 'react';
+import { VersionFooter } from '../components/VersionFooter';
 
 function getVisitId() {
   const key = 'qr-menu-visit-id';
@@ -113,12 +114,13 @@ export function PublicLandingPage() {
         </div>
       </section>
       <p className="mt-5 text-center text-xs text-[#6e5d48]">{t('public.digitalMenu')}</p>
+      <VersionFooter light />
     </div>
   </main>;
 }
 
 function PublicSkeleton({ title, description }: { title: string; description: string }) {
-  return <main className="public-landing flex min-h-screen items-center justify-center px-5 py-8 text-slate-950" aria-busy="true">
+  return <main className="public-landing flex min-h-screen flex-col items-center justify-center px-5 py-8 text-slate-950" aria-busy="true">
     <section role="status" aria-label={title} className="w-full max-w-md rounded-[2rem] bg-white/90 p-8 text-center shadow-xl">
       <span className="sr-only">{description}</span>
       <div className="mx-auto h-16 w-16 animate-pulse rounded-full bg-[#d9e1dc]" aria-hidden="true" />
@@ -126,16 +128,18 @@ function PublicSkeleton({ title, description }: { title: string; description: st
       <div className="mx-auto mt-4 h-4 w-3/4 animate-pulse rounded bg-slate-200" aria-hidden="true" />
       <div className="mt-8 space-y-3" aria-hidden="true"><div className="h-12 animate-pulse rounded-xl bg-[#d9e1dc]" /><div className="h-12 animate-pulse rounded-xl bg-[#d9e1dc]" /></div>
     </section>
+    <VersionFooter light />
   </main>;
 }
 
 function PublicState({ title, description, error = false, actionLabel, onAction }: { title: string; description: string; error?: boolean; actionLabel?: string; onAction?: () => void }) {
-  return <main className="public-landing flex min-h-screen items-center justify-center px-5 py-8 text-center text-slate-950">
+  return <main className="public-landing flex min-h-screen flex-col items-center justify-center px-5 py-8 text-center text-slate-950">
     <section role={error ? 'alert' : 'status'} className="w-full max-w-md rounded-[2rem] border border-white/70 bg-white/90 p-8 shadow-xl">
       <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-full bg-[#1f4d43] text-2xl text-[#f4d58d]" aria-hidden="true">QR</div>
       <h1 className="mt-6 text-2xl font-semibold text-[#18342f]">{title}</h1>
       <p id="public-state-message" className="mt-3 text-sm leading-6 text-slate-600">{description}</p>
       {actionLabel && onAction && <button type="button" onClick={onAction} aria-describedby="public-state-message" className="mt-6 min-h-11 rounded-xl bg-[#1f4d43] px-5 py-3 font-semibold text-white">{actionLabel}</button>}
     </section>
+    <VersionFooter light />
   </main>;
 }

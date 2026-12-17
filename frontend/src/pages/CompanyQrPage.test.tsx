@@ -30,6 +30,10 @@ describe('CompanyQrPage', () => {
     render(<QueryClientProvider client={client}><LocaleProvider><CompanyQrPage /></LocaleProvider></QueryClientProvider>);
     await user.click(await screen.findByRole('button', { name: 'Generate' }));
     expect(await screen.findByAltText('Restaurant QR code')).toHaveAttribute('src', 'qr-11');
+    expect(screen.getByLabelText('Company')).toHaveClass('field-control');
+    expect(screen.getByLabelText('Restaurants')).toHaveClass('field-control');
+    expect(screen.getAllByRole('button', { name: 'What is a slug?' })).not.toHaveLength(0);
+    expect(screen.getByAltText('Restaurant QR code')).toHaveClass('max-w-64');
 
     await user.selectOptions(screen.getByLabelText('Company'), '2');
     await waitFor(() => expect(screen.queryByAltText('Restaurant QR code')).not.toBeInTheDocument());

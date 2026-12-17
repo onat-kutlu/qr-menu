@@ -1,5 +1,7 @@
 # Modül 12 — Logging, Backup ve Deploy
 
+> **Güncel deployment için tek kaynak:** [deployment-runbook.md](deployment-runbook.md). Bu dokümandaki deployment değerleri geçmiş/topoloji referansıdır; operasyon komutları için yalnız runbook kullanılmalıdır. Current VPS modu port 80'tir, 8081 değildir.
+
 ## Amaç
 
 Bu doküman, uygulamanın günlük log üretimini, PostgreSQL yedekleme/restore akışını ve SSH tabanlı deploy sürecini açıklar.
@@ -96,8 +98,8 @@ bash scripts/quality-gates.sh
 docker compose config --quiet
 ```
 
-2026-12-16 kanıtı: combined Java 21/non-Docker gate geçti; Maven 170 test
-bildirdi (168 executed, 2 Docker skipped), frontend 34/34 test geçti, lint/type
+2026-12-17 kanıtı: combined Java 21/non-Docker gate geçti; Maven 170 test
+bildirdi (168 executed, 2 Docker skipped), frontend 39/39 test geçti, lint/type
 ve build geçti. Compose config ve script syntax kontrolleri geçti. Playwright
 E2E Docker daemon olmadığı için **SKIPPED (not passed)** çıktı verdi.
 
@@ -109,7 +111,8 @@ Mevcut VPS IP testi yalnızca geçici bir test modu olarak desteklenir:
 SPRING_PROFILE=mvp
 DEPLOY_MODE=temporary-ip-http
 PUBLIC_SCHEME=http
-SMOKE_BASE_URL=http://127.0.0.1:8081
+NGINX_HTTP_PORT=80
+SMOKE_BASE_URL=http://127.0.0.1:80
 NGINX_CONFIG_FILE=./nginx.conf
 ```
 

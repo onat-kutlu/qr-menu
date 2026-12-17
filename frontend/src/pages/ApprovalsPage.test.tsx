@@ -50,7 +50,7 @@ describe('ApprovalsPage', () => {
   it('paginates restaurant approvals independently', async () => {
     const user = userEvent.setup();
     renderPage();
-    await screen.findByText('Cafe (cafe)');
+    expect(await screen.findByText('cafe')).toBeInTheDocument();
     const next = screen.getAllByRole('button', { name: 'Next page' })[1];
     await user.click(next);
     await waitFor(() => expect(getRestaurantApprovals).toHaveBeenLastCalledWith(1));
